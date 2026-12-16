@@ -1,0 +1,10 @@
+services:
+  harem-gold-api:
+    build: .
+    image: harem-gold-api
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${BIND_PORT:-8787}:8787"
