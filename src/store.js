@@ -58,7 +58,7 @@ export function createStore(dbPath = ':memory:') {
     ) latest ON t.id = latest.max_id
   `).all();
   for (const row of latestRows) {
-    lastRecorded.set(row.symbol, tickSignature({
+    lastRecorded.set(row.symbol.toUpperCase(), tickSignature({
       rawBuy: row.raw_buy,
       rawSell: row.raw_sell,
       buy: row.buy,
@@ -71,7 +71,7 @@ export function createStore(dbPath = ':memory:') {
     const pending = [];
     for (const item of snapshot.items) {
       const sig = tickSignature(item);
-      if (lastRecorded.get(item.symbol) !== sig) {
+      if (lastRecorded.get(item.symbol.toUpperCase()) !== sig) {
         pending.push({ item, sig });
       }
     }
@@ -81,7 +81,7 @@ export function createStore(dbPath = ':memory:') {
     try {
       for (const { item } of pending) {
         insertStmt.run(
-          item.symbol,
+          item.symbol.toUpperCase(),
           snapshot.source,
           item.buy,
           item.sell,
@@ -103,7 +103,7 @@ export function createStore(dbPath = ':memory:') {
     }
 
     for (const { item, sig } of pending) {
-      lastRecorded.set(item.symbol, sig);
+      lastRecorded.set(item.symbol.toUpperCase(), sig);
     }
     return pending.length;
   }
@@ -113,7 +113,7 @@ export function createStore(dbPath = ':memory:') {
     const params = [];
     if (symbol) {
       clauses.push('symbol = ?');
-      params.push(symbol);
+      params.push(symbol.toUpperCase());
     }
     if (fromMs !== undefined && fromMs !== null) {
       clauses.push('ingested_at_ms >= ?');

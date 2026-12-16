@@ -382,3 +382,50 @@ test('server.js --help prints usage and exits cleanly', async () => {
   assert.match(out, /PRICE_MULTIPLIER/);
   assert.match(out, /SYMBOL_MULTIPLIERS/);
 });
+
+test('GET /history matches symbols case-insensitively on a table created without COLLATE NOCASE', async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = await mkdtemp(join(tmpdir(), 'harem-old-schema-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dbPath = join(dir, 'history.db');
+
+  const legacy = new DatabaseSync(dbPath);
+  legacy.exec(`
+    CREATE TABLE ticks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      symbol TEXT NOT NULL,
+      source TEXT NOT NULL,
+      buy REAL NOT NULL,
+      sell REAL NOT NULL,
+      raw_buy REAL NOT NULL,
+      raw_sell REAL NOT NULL,
+      multiplier REAL NOT NULL,
+      raw_json TEXT NOT NULL,
+      provider_ts TEXT,
+      provider_ts_ms INTEGER,
+      provider_ts_raw TEXT,
+      ingested_at TEXT NOT NULL,
+      ingested_at_ms INTEGER NOT NULL
+    );
+  `);
+  const insert = legacy.prepare(`
+    INSERT INTO ticks (symbol, source, buy, sell, raw_buy, raw_sell, multiplier, raw_json, ingested_at, ingested_at_ms)
+    VALUES ('HAS', 'anlik', ?, ?, ?, ?, 1, '{}', '2026-12-16T21:39:37.000Z', ?)
+  `);
+  insert.run(6081, 6121, 6081, 6121, Date.parse('2026-12-16T21:39:37.000Z'));
+  insert.run(6082, 6122, 6082, 6122, Date.parse('2026-12-16T21:39:38.000Z'));
+  legacy.close();
+
+  const store = createStore(dbPath);
+  const collector = createCollector({ source: { name: 'anlik', async fetchSnapshot() { throw new Error('unused'); } }, store });
+  const app = createApp({ collector, store });
+  const { port } = await app.listen({ host: '127.0.0.1', port: 0 });
+  t.after(async () => {
+    await collector.stop();
+    await app.close();
+    store.close();
+  });
+
+  const body = await (await fetch(`http://127.0.0.1:${port}/history?symbol=has`)).json();
+  assert.deepEqual(body.ticks.map(item => item.rawBuy), [6081, 6082]);
+});
