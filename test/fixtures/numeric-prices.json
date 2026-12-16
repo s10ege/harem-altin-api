@@ -1,8 +1,0 @@
-{
-  "source": "harem",
-  "count": 2,
-  "data": [
-    { "title": "YENİ ÇEYREK", "buy": "10.467", "sell": "10.500", "buyNum": 10467, "sellNum": 10500 },
-    { "title": "USD/KG", "buy": "211.907", "sell": "212.000", "buyNum": 211907, "sellNum": 212000 }
-  ]
-}
