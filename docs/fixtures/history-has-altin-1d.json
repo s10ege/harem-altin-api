@@ -1,0 +1,128 @@
+{
+  "source": "harem",
+  "symbol": "HAS ALTIN",
+  "period": "1d",
+  "timezone": "Europe/Istanbul",
+  "from": "2026-12-10",
+  "to": "2026-12-16",
+  "basis": "sell (buy side under \"buy\")",
+  "partialLastBar": true,
+  "count": 7,
+  "data": [
+    {
+      "time": "2026-12-10",
+      "open": 6387.28,
+      "high": 6394.47,
+      "low": 6127.18,
+      "close": 6127.57,
+      "buy": {
+        "open": 6328.29,
+        "high": 6335.24,
+        "low": 6086.33,
+        "close": 6086.72
+      },
+      "timestamp": "2026-12-10T00:00:00+03:00",
+      "ts": 1796850000000
+    },
+    {
+      "time": "2026-12-11",
+      "open": 6127.86,
+      "high": 6290.82,
+      "low": 6032.13,
+      "close": 6290.82,
+      "buy": {
+        "open": 6087.01,
+        "high": 6250.21,
+        "low": 5982.4,
+        "close": 6250.21
+      },
+      "timestamp": "2026-12-11T00:00:00+03:00",
+      "ts": 1796936400000
+    },
+    {
+      "time": "2026-12-12",
+      "open": 6196.59,
+      "high": 6321.78,
+      "low": 6196.59,
+      "close": 6203.84,
+      "buy": {
+        "open": 6160.52,
+        "high": 6285.6,
+        "low": 6160.52,
+        "close": 6178
+      },
+      "timestamp": "2026-12-12T00:00:00+03:00",
+      "ts": 1797022800000
+    },
+    {
+      "time": "2026-12-13",
+      "open": 6203.83,
+      "high": 6203.84,
+      "low": 6203.83,
+      "close": 6203.84,
+      "buy": {
+        "open": 6177.99,
+        "high": 6178,
+        "low": 6177.99,
+        "close": 6178
+      },
+      "timestamp": "2026-12-13T00:00:00+03:00",
+      "ts": 1797109200000
+    },
+    {
+      "time": "2026-12-14",
+      "open": 6203.84,
+      "high": 6236.09,
+      "low": 60.98,
+      "close": 6093.49,
+      "buy": {
+        "open": 6178,
+        "high": 6210.76,
+        "low": 46.46,
+        "close": 6059.13
+      },
+      "timestamp": "2026-12-14T00:00:00+03:00",
+      "ts": 1797195600000
+    },
+    {
+      "time": "2026-12-15",
+      "open": 6092.55,
+      "high": 6197.19,
+      "low": 6082.02,
+      "close": 6157.84,
+      "buy": {
+        "open": 6058.19,
+        "high": 6168.6,
+        "low": 6037.82,
+        "close": 6129.35
+      },
+      "timestamp": "2026-12-15T00:00:00+03:00",
+      "ts": 1797282000000
+    },
+    {
+      "time": "2026-12-16",
+      "open": 6158.33,
+      "high": 6176.76,
+      "low": 6061.93,
+      "close": 6064.41,
+      "buy": {
+        "open": 6129.84,
+        "high": 6142.73,
+        "low": 6034.17,
+        "close": 6036.53
+      },
+      "timestamp": "2026-12-16T00:00:00+03:00",
+      "ts": 1797368400000
+    }
+  ],
+  "utcOffset": "+03:00",
+  "limits": {
+    "maxRangeDays": 366,
+    "maxRangeDays1d": 366,
+    "maxRangeDays1h": 31,
+    "hourlyRetentionDays": 45,
+    "dailyAvailableFrom": "2026-10-04",
+    "symbolsPerRequest": "all (symbol=* or symbols=A,B)",
+    "pagination": "none — use from/to windows"
+  }
+}

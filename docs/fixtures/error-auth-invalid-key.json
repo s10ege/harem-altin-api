@@ -1,0 +1,6 @@
+{
+  "error": "API anahtarı geçersiz veya pasif. Panel > API Erişimi ekranından anahtarınızı kontrol edin.",
+  "reason": "invalid_key",
+  "clientIp": "203.0.113.10",
+  "domain": null
+}
