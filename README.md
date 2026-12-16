@@ -34,7 +34,7 @@ A single collector polls the public price feed of [anlikaltinfiyatlari.com](http
 You need [Node.js](https://nodejs.org) 22.13 or newer (the service uses the built-in `node:sqlite`).
 
 ```sh
-git clone https://github.com/s10ege/harem-altin-api-REA.git harem-gold-api
+git clone https://github.com/s10ege/harem-altin-api.git harem-gold-api
 cd harem-gold-api
 npm ci --omit=dev
 node server.js
@@ -185,7 +185,7 @@ Any Linux machine with Node.js 22.13+ works: a cloud VPS, a home server, a Raspb
 `deploy/harem-gold-api.service` runs as a dedicated `harem-api` user with a hardened sandbox, using `/usr/bin/node` (install Node system-wide from your distribution or NodeSource; a Node under a home directory is not visible to it). Settings come from `/etc/harem-gold-api/env`.
 
 ```sh
-sudo git clone https://github.com/s10ege/harem-altin-api-REA.git /opt/harem-altin-api-REA
+sudo git clone https://github.com/s10ege/harem-altin-api.git /opt/harem-altin-api-REA
 cd /opt/harem-altin-api-REA && sudo npm ci --omit=dev
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin harem-api
 sudo mkdir -p /etc/harem-gold-api /var/lib/harem-gold-api
@@ -205,7 +205,7 @@ History is stored in `/var/lib/harem-gold-api/prices.sqlite`. To use a JSON conf
 `deploy/harem-gold-api.user.service` runs under your own account from `~/apps/harem-gold-api`, with settings in `~/.config/harem-gold-api/env`. It suits Node installed with a version manager such as mise, nvm or fnm.
 
 ```sh
-git clone https://github.com/s10ege/harem-altin-api-REA.git ~/apps/harem-gold-api
+git clone https://github.com/s10ege/harem-altin-api.git ~/apps/harem-gold-api
 ( cd ~/apps/harem-gold-api && npm ci --omit=dev )
 
 mkdir -p -m 700 ~/.config/harem-gold-api
@@ -344,7 +344,7 @@ Tek bir toplayıcı, Harem Altın'ın Kapalıçarşı fiyatlarını yayınlayan 
 [Node.js](https://nodejs.org) 22.13 veya üzeri gerekir.
 
 ```sh
-git clone https://github.com/s10ege/harem-altin-api-REA.git harem-gold-api
+git clone https://github.com/s10ege/harem-altin-api.git harem-gold-api
 cd harem-gold-api
 npm ci --omit=dev
 node server.js
