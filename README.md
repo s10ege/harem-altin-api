@@ -86,6 +86,8 @@ This collector reads publicly broadcast market prices (`robots.txt` allows `/`) 
 
 ---
 
+> Historical scope: everything below documents the earlier Hasfiyat client research (`cli.js`). It is separate from the self-hosted gold-price API above, which does not use Hasfiyat.
+
 # Hasfiyat API Investigation with REA
 
 ## Goal
@@ -177,7 +179,7 @@ Deliver changes through a PR for review. No deployment or merge is included.
 
 ## Assumptions
 
-The first version is a personal-use research tool, with no UI or hosted service. It will reproduce observable client behavior, not Hasfiyat’s private collectors or server implementation. Rotating the committed key remains a user action; Git history will not be rewritten.
+The first version of the Hasfiyat client research is a personal-use research tool, with no UI or hosted service (the self-hosted gold-price API above is a separate, later addition). It will reproduce observable client behavior, not Hasfiyat’s private collectors or server implementation. Rotating the committed key remains a user action; Git history will not be rewritten.
 - Cap investigation traffic at 100 REST requests and one concurrent WebSocket, with each capture limited to five minutes. Do not exhaust quotas or induce provider outages.
 - Deliver changes through a PR for review. No deployment or merge is included# Hasfiyat API Investigation with REA
 
@@ -212,7 +214,7 @@ REST and WebSocket access already work with the trial key. The target is Hasfiya
 
 ## Assumptions
 
-The first version is a personal-use research tool, with no UI or hosted service. It will reproduce observable client behavior, not Hasfiyat’s private collectors or server implementation. Rotating the committed key remains a user action; Git history will not be rewritten.
+The first version of the Hasfiyat client research is a personal-use research tool, with no UI or hosted service (the self-hosted gold-price API above is a separate, later addition). It will reproduce observable client behavior, not Hasfiyat’s private collectors or server implementation. Rotating the committed key remains a user action; Git history will not be rewritten.
 
 ## Client usage
 
