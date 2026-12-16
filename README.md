@@ -14,7 +14,7 @@ Harem Gold-Price API is a small Node.js service that streams live Harem Altın g
 - **REST and WebSocket**: poll `GET /prices`, or subscribe to `/stream` and get a full snapshot on every change.
 - **Your own pricing**: apply a global multiplier for calibration or markup, with per-symbol overrides for coins.
 - **Honest freshness**: every quote carries the provider timestamp, its age and a `stale` flag; if the upstream feed drops, you keep the last known prices, clearly marked.
-- **Lightweight**: one process, one dependency (`ws`), about 50-80 MB of RAM. Needs only Node.js.
+- **Lightweight**: one process, one dependency (`ws`), about 50-80 MB of RAM. Needs only Node.js or Docker.
 - **Private by default**: binds to `127.0.0.1`, with an optional API key for everything.
 
 ### How it works
@@ -157,7 +157,22 @@ Every quote keeps the adjusted values (`buy`, `sell`), the original values (`raw
 
 ### Deploy anywhere
 
-Any Linux machine with Node.js 22+ works: a cloud VPS, a home server, a Raspberry Pi-class mini PC. Pick one of the two systemd units in `deploy/`.
+Any machine that runs Docker, or any Linux machine with Node.js 22+, works: a cloud VPS, a home server, a NAS, a Raspberry Pi-class mini PC. Use Docker for a one-command setup, or one of the two systemd units in `deploy/`.
+
+#### Docker
+
+With [Docker](https://docs.docker.com/engine/install/) and its Compose plugin installed:
+
+```sh
+git clone https://github.com/s10ege/harem-altin-api.git harem-gold-api
+cd harem-gold-api
+cp .env.example .env
+nano .env   # set API_KEY, optional multipliers
+docker compose up -d
+curl -s -H "Authorization: Bearer <your key>" http://127.0.0.1:8787/prices/GRAM
+```
+
+The container runs as a non-root user and restarts automatically. It is published on `127.0.0.1:8787` only; set `BIND_ADDRESS` in `.env` to your Tailscale or WireGuard address to reach it from your other devices, or `BIND_PORT` to use another port. Under Docker, `BIND_ADDRESS` and `BIND_PORT` replace `HOST` and `PORT`. Logs: `docker compose logs -f`. To update: `git pull && docker compose up -d --build`.
 
 #### System-wide unit (with root)
 
@@ -293,6 +308,10 @@ Tests run offline against local servers. The code is small and dependency-light:
 
 The collector reads publicly published prices with one request every few seconds, honoring the feed's 1-second cache, backing off on errors and never sending parallel requests. Please keep that politeness: run one collector and let your apps share it rather than pointing each app at the upstream feed.
 
+### License
+
+[MIT](LICENSE): free to use, modify and run, including commercially.
+
 ---
 
 ## Türkçe
@@ -305,7 +324,7 @@ Harem Gold-Price API, Harem Altın'ın canlı altın ve döviz fiyatlarını ken
 - **REST ve WebSocket:** `GET /prices` ile sorgulayın ya da `/stream`'e bağlanıp her değişimde tam fiyat listesini alın.
 - **Kendi fiyatlandırmanız:** kalibrasyon veya kâr marjı için genel bir çarpan, sikkeler için sembol bazında ayrı çarpanlar.
 - **Şeffaf güncellik:** her fiyat, kaynak zaman damgasını, yaşını ve `stale` (bayat) bayrağını taşır; kaynak kesilirse son bilinen fiyatlar açıkça işaretlenerek sunulmaya devam eder.
-- **Hafif:** tek süreç, tek bağımlılık (`ws`), yaklaşık 50-80 MB RAM. Yalnızca Node.js gerekir.
+- **Hafif:** tek süreç, tek bağımlılık (`ws`), yaklaşık 50-80 MB RAM. Yalnızca Node.js veya Docker gerekir.
 - **Varsayılan olarak gizli:** `127.0.0.1` adresinde dinler; isteğe bağlı API anahtarı tüm uç noktaları korur.
 
 ### Nasıl çalışır
@@ -351,7 +370,21 @@ Ayrıntılı alanlar ve JavaScript örnekleri için [API reference](#api-referen
 
 ### Her yerde çalıştırın
 
-Node.js 22+ olan her Linux makine uygundur: bulut VPS, ev sunucusu, mini PC. `deploy/` klasöründe iki systemd birimi vardır:
+Docker çalıştıran her makine veya Node.js 22+ olan her Linux makine uygundur: bulut VPS, ev sunucusu, NAS, mini PC.
+
+**Docker ile tek komutta kurulum:** [Docker](https://docs.docker.com/engine/install/) ve Compose eklentisi kurulu olmalıdır.
+
+```sh
+git clone https://github.com/s10ege/harem-altin-api.git harem-gold-api
+cd harem-gold-api
+cp .env.example .env
+nano .env   # API_KEY ve isteğe bağlı çarpanları ayarlayın
+docker compose up -d
+```
+
+Konteyner root olmayan bir kullanıcıyla çalışır, kendiliğinden yeniden başlar ve yalnızca `127.0.0.1:8787` adresinde yayınlanır. Diğer cihazlarınızdan erişmek için `.env` içindeki `BIND_ADDRESS` değerini Tailscale veya WireGuard adresiniz yapın; başka bir port için `BIND_PORT` kullanın. Docker altında `HOST` ve `PORT` yerine `BIND_ADDRESS` ve `BIND_PORT` kullanılır. Güncellemek için: `git pull && docker compose up -d --build`.
+
+Docker kullanmıyorsanız `deploy/` klasöründe iki systemd birimi vardır:
 
 - **Sistem birimi (root ile):** `deploy/harem-gold-api.service`, ayrı bir `harem-api` kullanıcısıyla, `/usr/bin/node` kullanarak ve ayarları `/etc/harem-gold-api/env` dosyasından okuyarak çalışır.
 - **Kullanıcı birimi (çalıştırmak için root gerekmez):** `deploy/harem-gold-api.user.service`, kendi hesabınızla `~/apps/harem-gold-api` dizininden çalışır ve ayarları `~/.config/harem-gold-api/env` dosyasından okur. `ExecStart` satırındaki node yolunu `which node` çıktısıyla değiştirin. Oturumu kapattıktan sonra da çalışması ve açılışta başlaması için bir kez `sudo loginctl enable-linger "$USER"` çalıştırın.
@@ -363,3 +396,7 @@ Adım adım komutlar [Deploy anywhere](#deploy-anywhere) bölümündedir.
 ### Uygulamanıza bağlayın
 
 Fiyatları kaynaktan değil, kendi sunucunuzdan okuyun: basit kullanımlar için `GET /prices` sorgulayın, canlı ekranlar için `/stream`'e bağlanın. `stale` true olduğunda "fiyatlar gecikmeli olabilir" uyarısı gösterin ve herkese açık web uygulamalarında API anahtarını sunucu tarafında tutun. Kodlama ajanınıza (Claude Code, Codex, Gemini) yapıştırabileceğiniz hazır komut için [Prompt for coding agents](#prompt-for-coding-agents) bölümüne bakın.
+
+### Lisans
+
+[MIT](LICENSE): ticari kullanım dahil, ücretsiz olarak kullanabilir, değiştirebilir ve çalıştırabilirsiniz.
