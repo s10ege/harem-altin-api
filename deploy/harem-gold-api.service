@@ -1,0 +1,29 @@
+[Unit]
+Description=Self-hosted Harem Gold-Price API (Anlik collector)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=harem-api
+Group=harem-api
+WorkingDirectory=/opt/harem-altin-api-REA
+# Copy config.example.json to /etc/harem-gold-api/config.json and edit host (e.g. Tailscale IP),
+# multiplier/symbolMultipliers, and optional apiKey. Or pass env vars directly via EnvironmentFile.
+Environment=CONFIG_PATH=/etc/harem-gold-api/config.json
+Environment=DB_PATH=/var/lib/harem-gold-api/prices.sqlite
+ExecStart=/usr/bin/node /opt/harem-altin-api-REA/server.js
+Restart=on-failure
+RestartSec=5
+StateDirectory=harem-gold-api
+ConfigurationDirectory=harem-gold-api
+
+# Lightweight hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/harem-gold-api
+
+[Install]
+WantedBy=multi-user.target

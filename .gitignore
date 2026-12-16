@@ -3,3 +3,8 @@ node_modules/
 captures/
 raw/
 bundles/
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+config.json
