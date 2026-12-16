@@ -172,7 +172,7 @@ docker compose up -d
 curl -s -H "Authorization: Bearer <your key>" http://127.0.0.1:8787/prices/GRAM
 ```
 
-The container runs as a non-root user and restarts automatically. It is published on `127.0.0.1:8787` only; set `BIND_ADDRESS` in `.env` to your Tailscale or WireGuard address to reach it from your other devices, or `BIND_PORT` to use another port. Logs: `docker compose logs -f`. To update: `git pull && docker compose up -d --build`.
+The container runs as a non-root user and restarts automatically. It is published on `127.0.0.1:8787` only; set `BIND_ADDRESS` in `.env` to your Tailscale or WireGuard address to reach it from your other devices, or `BIND_PORT` to use another port. Under Docker, `BIND_ADDRESS` and `BIND_PORT` replace `HOST` and `PORT`. Logs: `docker compose logs -f`. To update: `git pull && docker compose up -d --build`.
 
 #### System-wide unit (with root)
 
@@ -382,7 +382,7 @@ nano .env   # API_KEY ve isteğe bağlı çarpanları ayarlayın
 docker compose up -d
 ```
 
-Konteyner root olmayan bir kullanıcıyla çalışır, kendiliğinden yeniden başlar ve yalnızca `127.0.0.1:8787` adresinde yayınlanır. Diğer cihazlarınızdan erişmek için `.env` içindeki `BIND_ADDRESS` değerini Tailscale veya WireGuard adresiniz yapın; başka bir port için `BIND_PORT` kullanın. Güncellemek için: `git pull && docker compose up -d --build`.
+Konteyner root olmayan bir kullanıcıyla çalışır, kendiliğinden yeniden başlar ve yalnızca `127.0.0.1:8787` adresinde yayınlanır. Diğer cihazlarınızdan erişmek için `.env` içindeki `BIND_ADDRESS` değerini Tailscale veya WireGuard adresiniz yapın; başka bir port için `BIND_PORT` kullanın. Docker altında `HOST` ve `PORT` yerine `BIND_ADDRESS` ve `BIND_PORT` kullanılır. Güncellemek için: `git pull && docker compose up -d --build`.
 
 Docker kullanmıyorsanız `deploy/` klasöründe iki systemd birimi vardır:
 
