@@ -25,17 +25,14 @@ export function parsePrices(data) {
   return data;
 }
 
-export function filterPrices(data, symbols) {
-  return symbols?.length ? data.filter(item => symbols.includes(item.title)) : data;
-}
-
 export function parsePriceResponse(body, { source, symbols } = {}) {
   if (!body || typeof body.source !== 'string' || (source && body.source !== source)) {
     throw new Error('Unexpected price source');
   }
   const data = parsePrices(body.data);
   if (body.count !== undefined && body.count !== data.length) throw new Error('Invalid price count');
-  return { ...body, data: filterPrices(data, symbols), count: filterPrices(data, symbols).length };
+  if (symbols?.length && data.some(item => !symbols.includes(item.title))) throw new Error('Unexpected price symbol');
+  return body;
 }
 
 export function parseHistory(body, symbol) {

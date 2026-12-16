@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
-import { loadKey, redact, parsePrices, parsePriceResponse, parseHistory, filterPrices, request, prices, history, stream } from '../client.js';
+import { loadKey, redact, parsePrices, parsePriceResponse, parseHistory, request, prices, history, stream } from '../client.js';
 const fixture = async name => JSON.parse(await readFile(new URL(`fixtures/${name}.json`, import.meta.url)));
 const snapshot = await fixture('snapshot');
 
@@ -38,12 +38,14 @@ test('environment takes precedence; KEY=value, quoted keys, missing key and lega
   await assert.rejects(loadKey({}, join(dir, 'missing')), /Set HASFIYAT/);
 });
 
-test('price parsing preserves Turkish strings and exact symbol filtering', async () => {
+test('price parsing preserves Turkish strings and rejects unrequested symbols', async () => {
   const body = await fixture('prices');
   assert.equal(parsePrices(body.data)[0].buy, '6.584,13');
   assert.equal(parsePrices(body.data)[2].sell, '42,3600');
-  assert.equal(filterPrices(body.data, ['HAS']).length, 0);
-  assert.deepEqual(parsePriceResponse(body, { source: 'harem', symbols: ['USD/TL'] }).data, [body.data[2]]);
+  const filtered = { ...body, count: 1, data: [body.data[2]] };
+  assert.deepEqual(parsePriceResponse(filtered, { source: 'harem', symbols: ['USD/TL'] }), filtered);
+  assert.throws(() => parsePriceResponse(body, { source: 'harem', symbols: ['USD/TL'] }), /symbol/);
+  assert.throws(() => parsePriceResponse(filtered, { source: 'harem', symbols: ['USD'] }), /symbol/);
   assert.throws(() => parsePriceResponse({ ...body, count: 100 }), /count/);
   assert.throws(() => parsePriceResponse(body, { source: 'other' }), /source/);
   for (const value of [null, {}, [{ title: 'A', buy: 1, sell: '2' }]]) assert.throws(() => parsePrices(value));
@@ -68,7 +70,7 @@ test('history validates requested symbol and numeric OHLC', async () => {
 });
 
 test('REST paths, headers, query encoding, parsing and no retry on failures', async t => {
-  let calls = 0;
+  let calls = 0, filter = true;
   const { base } = await server(t, async (req, res) => {
     calls++;
     assert.equal(req.headers.authorization, 'Bearer test-only');
@@ -78,12 +80,16 @@ test('REST paths, headers, query encoding, parsing and no retry on failures', as
       res.end(JSON.stringify(await fixture('history')));
     } else {
       assert.equal(url.searchParams.get('symbols'), 'HAS ALTIN,USD/TL');
-      res.end(JSON.stringify(await fixture('prices')));
+      const body = await fixture('prices');
+      res.end(JSON.stringify(filter ? { ...body, count: 2, data: [body.data[0], body.data[2]] } : body));
     }
   });
-  assert.equal((await prices({ key: 'test-only', source: 'harem', symbols: ['HAS ALTIN', 'USD/TL'], base })).count, 2);
+  const result = await prices({ key: 'test-only', source: 'harem', symbols: ['HAS ALTIN', 'USD/TL'], base });
+  assert.deepEqual([result.count, result.data.map(item => item.title), result.dataAgeMs], [2, ['HAS ALTIN', 'USD/TL'], 1200]);
   assert.equal((await history({ key: 'test-only', symbol: 'HAS ALTIN', from: '2026-10-19', to: '2026-10-19', base })).count, 1);
-  assert.equal(calls, 2);
+  filter = false;
+  await assert.rejects(prices({ key: 'test-only', source: 'harem', symbols: ['HAS ALTIN', 'USD/TL'], base }), /Unexpected price symbol/);
+  assert.equal(calls, 3);
 });
 
 for (const status of [401, 403, 429, 500]) test(`REST HTTP ${status} fails once without echoing response secrets`, async t => {
