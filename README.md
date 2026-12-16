@@ -1,4 +1,4 @@
-# Harem Gold-Price API
+# Harem Altin Live API
 
 **Your own real-time Kapalıçarşı gold and currency price API, self-hosted in minutes. Free.**
 
