@@ -3,10 +3,6 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { WebSocketServer, WebSocket } from 'ws';
 
-const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
-const MAX_HISTORY_LIMIT = 10000;
-const DEFAULT_HISTORY_LIMIT = 1000;
 const MAX_WS_BUFFERED_BYTES = 1024 * 1024;
 
 function sha256(value) {
@@ -30,28 +26,6 @@ function extractApiKey(req, url, { allowQueryToken = false } = {}) {
   return '';
 }
 
-export function parseTimeBound(value, { endOfDay = false } = {}) {
-  const trimmed = value.trim();
-  const dateOnly = DATE_ONLY_RE.exec(trimmed);
-  if (dateOnly) {
-    const [, yStr, mStr, dStr] = dateOnly;
-    const year = Number(yStr);
-    const month = Number(mStr);
-    const day = Number(dStr);
-    const ms = endOfDay
-      ? Date.UTC(year, month - 1, day, 23, 59, 59, 999)
-      : Date.UTC(year, month - 1, day, 0, 0, 0, 0);
-    const check = new Date(ms);
-    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
-      return null;
-    }
-    return ms;
-  }
-  if (!ISO_TS_RE.test(trimmed)) return null;
-  const ms = Date.parse(trimmed);
-  return Number.isFinite(ms) ? ms : null;
-}
-
 function sendJson(res, status, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
@@ -63,9 +37,8 @@ function sendJson(res, status, payload, extraHeaders = {}) {
   res.end(body);
 }
 
-export function createApp({ collector, store, apiKey = '' } = {}) {
+export function createApp({ collector, apiKey = '' } = {}) {
   if (!collector) throw new Error('createApp requires a collector');
-  if (!store) throw new Error('createApp requires a store');
 
   const expectedKey = String(apiKey || '').trim();
 
@@ -180,60 +153,6 @@ export function createApp({ collector, store, apiKey = '' } = {}) {
         upstreamOk: snapshot.upstreamOk,
         lastError: snapshot.lastError,
         price,
-      });
-      return;
-    }
-
-    if (pathname === '/history') {
-      const symbolParam = url.searchParams.get('symbol');
-      const symbol = symbolParam && symbolParam.trim() ? symbolParam.trim() : null;
-
-      const fromParam = url.searchParams.get('from');
-      const toParam = url.searchParams.get('to');
-      const limitParam = url.searchParams.get('limit');
-
-      let fromMs = null;
-      if (fromParam !== null && fromParam.trim() !== '') {
-        fromMs = parseTimeBound(fromParam, { endOfDay: false });
-        if (fromMs === null) {
-          sendJson(res, 400, { error: 'Invalid "from" timestamp: use YYYY-MM-DD or ISO-8601 with timezone' });
-          return;
-        }
-      }
-
-      let toMs = null;
-      if (toParam !== null && toParam.trim() !== '') {
-        toMs = parseTimeBound(toParam, { endOfDay: true });
-        if (toMs === null) {
-          sendJson(res, 400, { error: 'Invalid "to" timestamp: use YYYY-MM-DD or ISO-8601 with timezone' });
-          return;
-        }
-      }
-
-      if (fromMs !== null && toMs !== null && fromMs > toMs) {
-        sendJson(res, 400, { error: '"from" must not be after "to"' });
-        return;
-      }
-
-      let limit = DEFAULT_HISTORY_LIMIT;
-      if (limitParam !== null && limitParam.trim() !== '') {
-        const parsed = Number(limitParam.trim());
-        if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_HISTORY_LIMIT) {
-          sendJson(res, 400, { error: `Invalid "limit": must be an integer between 1 and ${MAX_HISTORY_LIMIT}` });
-          return;
-        }
-        limit = parsed;
-      }
-
-      const { ticks, truncated } = store.queryHistory({ symbol, fromMs, toMs, limit });
-      sendJson(res, 200, {
-        symbol,
-        from: fromMs !== null ? new Date(fromMs).toISOString() : null,
-        to: toMs !== null ? new Date(toMs).toISOString() : null,
-        limit,
-        count: ticks.length,
-        truncated,
-        ticks,
       });
       return;
     }

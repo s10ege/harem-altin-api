@@ -5,7 +5,6 @@ export const DEFAULTS = Object.freeze({
   host: '127.0.0.1',
   port: 8787,
   pollIntervalMs: 3000,
-  dbPath: './data/prices.sqlite',
   apiKey: '',
   multiplier: 1,
   symbolMultipliers: {},
@@ -66,9 +65,6 @@ export async function loadConfig({ env = process.env, configPath = env.CONFIG_PA
     { min: 1000 },
   );
 
-  const dbPath = String(envValue(env, 'DB_PATH') ?? fileConfig.dbPath ?? DEFAULTS.dbPath).trim();
-  if (!dbPath) throw new Error('Invalid dbPath: must not be empty');
-
   const apiKey = String(envValue(env, 'API_KEY') ?? fileConfig.apiKey ?? DEFAULTS.apiKey).trim();
 
   const multiplier = parseFloatOption(
@@ -84,7 +80,6 @@ export async function loadConfig({ env = process.env, configPath = env.CONFIG_PA
     host,
     port,
     pollIntervalMs,
-    dbPath,
     apiKey,
     multiplier,
     symbolMultipliers,

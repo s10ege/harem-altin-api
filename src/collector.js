@@ -2,7 +2,6 @@ import { applyMultiplierToQuote } from './multiplier.js';
 
 export function createCollector({
   source,
-  store = null,
   multiplier = 1,
   symbolMultipliers = {},
   pollIntervalMs = 3000,
@@ -93,11 +92,6 @@ export function createCollector({
         latest = adjustedSnapshot;
         lastError = null;
         consecutiveErrors = 0;
-
-        if (store) {
-          try { store.appendSnapshot(adjustedSnapshot); }
-          catch (storeError) { onError(storeError); }
-        }
 
         const view = buildSnapshotView();
         notify(view);

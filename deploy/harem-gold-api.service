@@ -13,11 +13,9 @@ WorkingDirectory=/opt/harem-altin-api-REA
 # uncomment the CONFIG_PATH line: loadConfig fails at startup if CONFIG_PATH names a missing file.
 EnvironmentFile=/etc/harem-gold-api/env
 #Environment=CONFIG_PATH=/etc/harem-gold-api/config.json
-Environment=DB_PATH=/var/lib/harem-gold-api/prices.sqlite
 ExecStart=/usr/bin/node /opt/harem-altin-api-REA/server.js
 Restart=on-failure
 RestartSec=5
-StateDirectory=harem-gold-api
 ConfigurationDirectory=harem-gold-api
 
 # Lightweight hardening
@@ -25,7 +23,6 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/harem-gold-api
 
 [Install]
 WantedBy=multi-user.target
