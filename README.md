@@ -14,7 +14,7 @@ Harem Gold-Price API is a small Node.js service that streams live Harem Altın g
 - **REST and WebSocket**: poll `GET /prices`, or subscribe to `/stream` and get a full snapshot on every change.
 - **Your own pricing**: apply a global multiplier for calibration or markup, with per-symbol overrides for coins.
 - **Honest freshness**: every quote carries the provider timestamp, its age and a `stale` flag; if the upstream feed drops, you keep the last known prices, clearly marked.
-- **Lightweight**: one process, one dependency (`ws`), about 50-80 MB of RAM. Needs only Node.js.
+- **Lightweight**: one process, one dependency (`ws`), about 50-80 MB of RAM. Needs only Node.js or Docker.
 - **Private by default**: binds to `127.0.0.1`, with an optional API key for everything.
 
 ### How it works
@@ -324,7 +324,7 @@ Harem Gold-Price API, Harem Altın'ın canlı altın ve döviz fiyatlarını ken
 - **REST ve WebSocket:** `GET /prices` ile sorgulayın ya da `/stream`'e bağlanıp her değişimde tam fiyat listesini alın.
 - **Kendi fiyatlandırmanız:** kalibrasyon veya kâr marjı için genel bir çarpan, sikkeler için sembol bazında ayrı çarpanlar.
 - **Şeffaf güncellik:** her fiyat, kaynak zaman damgasını, yaşını ve `stale` (bayat) bayrağını taşır; kaynak kesilirse son bilinen fiyatlar açıkça işaretlenerek sunulmaya devam eder.
-- **Hafif:** tek süreç, tek bağımlılık (`ws`), yaklaşık 50-80 MB RAM. Yalnızca Node.js gerekir.
+- **Hafif:** tek süreç, tek bağımlılık (`ws`), yaklaşık 50-80 MB RAM. Yalnızca Node.js veya Docker gerekir.
 - **Varsayılan olarak gizli:** `127.0.0.1` adresinde dinler; isteğe bağlı API anahtarı tüm uç noktaları korur.
 
 ### Nasıl çalışır
