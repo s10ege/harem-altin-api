@@ -255,16 +255,7 @@ ws.addEventListener("close", (ev) => console.log("close:", ev.code, ev.reason));
 
 ## 7. Offline Verification Against Sanitized Fixtures
 
-All sanitized JSON payloads are stored in [docs/fixtures/](./fixtures/):
-
-- `prices-harem.json` - full 36-item Harem REST response
-- `prices-harem-numeric.json` - filtered Harem REST response with `numeric=1` (`buyNum` / `sellNum`)
-- `price-single-has-altin.json` - single-symbol REST response
-- `history-has-altin-1d.json` - 7-day daily OHLC history response
-- `error-auth-invalid-key.json` - 401 `invalid_key` error response (`clientIp` sanitized to `203.0.113.10`)
-- `error-auth-no-key.json` - 401 `no_key` error response (`clientIp` sanitized to `203.0.113.10`)
-- `ws-snapshot-harem.json` - raw WebSocket Harem snapshot array frame
-- `ws-error-invalid-token.json` - raw WebSocket error frame sent before close `1008`
+All sanitized JSON payloads are stored in [docs/fixtures/](./fixtures/); see the [Sanitized Fixtures Index](./protocol.md#12-sanitized-fixtures-index) in the protocol report for what each file captures.
 
 Validate all fixtures are valid JSON and verify Turkish number parsing on no-decimal ziynet symbols offline:
 
