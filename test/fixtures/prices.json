@@ -1,0 +1,24 @@
+{
+  "source": "harem",
+  "count": 3,
+  "data": [
+    {
+      "title": "HAS ALTIN",
+      "buy": "6.584,13",
+      "sell": "6.600,42"
+    },
+    {
+      "title": "YENİ ÇEYREK",
+      "buy": "10.774,00",
+      "sell": "10.958,00"
+    },
+    {
+      "title": "USD/TL",
+      "buy": "42,3100",
+      "sell": "42,3600"
+    }
+  ],
+  "dataAgeMs": 1200,
+  "stale": false,
+  "lastUpdate": "2026-10-05T07:00:00.000Z"
+}

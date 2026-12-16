@@ -125,3 +125,83 @@ REST and WebSocket access already work with the trial key. The target is Hasfiya
 ## Assumptions
 
 The first version is a personal-use research tool, with no UI or hosted service. It will reproduce observable client behavior, not Hasfiyat’s private collectors or server implementation. Rotating the committed key remains a user action; Git history will not be rewritten.
+
+## Client usage
+
+Requires Node.js 22 or newer. Install the single dependency with `npm ci`.
+Run `npm test` for offline parsing and local HTTP/WebSocket tests; no credentials
+or external requests are used by the tests.
+
+Set `HASFIYAT_API_KEY` in your environment, or create a local `.env` using the
+shape in `.env.example`:
+
+```dotenv
+HASFIYAT_API_KEY=your-key-here
+```
+
+Convert the old local `.env` curl command to this `KEY=value` shape before using
+the client. Pulling this change into a checkout that still tracks `.env` deletes
+that file, so copy the key out of it first, or use the rotated key. The client
+does not execute or parse curl commands. A nonempty environment value takes
+precedence over the file in the current directory.
+
+```sh
+node cli.js prices
+node cli.js prices --source harem --symbols 'HAS ALTIN,USD/TL'
+node cli.js history --symbol 'HAS ALTIN' --from 2026-12-14 --to 2026-12-15
+node cli.js history --symbol 'HAS ALTIN' --from 2026-12-14 --to 2026-12-15 --period 1h
+node cli.js history --symbol '*' --from 2026-11-01 --to 2026-12-15
+node cli.js stream --source harem --duration 60
+node cli.js stream --source harem
+```
+
+Prices defaults to the provider's Harem source. Symbol filters are applied by
+the provider; the client returns its `data`, `count` and metadata unchanged and
+fails if the response contains a title that was not requested exactly. Turkish
+`buy` and `sell` strings are preserved, including thousands separators and
+decimal precision. History
+returns numeric OHLC bars for one Harem symbol, or for every item with
+`--symbol '*'` as an object of bar arrays keyed by item name. It takes an
+explicit `--from`/`--to` window (from not after to) and period `1d` (default)
+or `1h`. The provider returns at most 366 daily or 31 hourly days per request,
+keeping the latest days of a longer window.
+
+REST commands print one JSON object. Stream prints each complete price array
+as a JSON line, without accumulating deltas. `--duration` accepts seconds up to
+300; omit it to run until Ctrl-C. Ctrl-C, SIGTERM and duration expiry close the
+socket normally. Network drops reconnect after 1, 2, 4, ... seconds, capped at
+30 seconds; a valid snapshot resets the delay. Stream error messages, auth or
+policy close codes, and rejected HTTP handshakes terminate with an error.
+REST failures are never retried. Errors go to stderr and exit nonzero; provider
+error bodies and credential-bearing socket URLs are never printed.
+
+The client uses built-in `fetch` for REST and `ws` for streaming. The latter
+exposes HTTP handshake status codes, allowing authentication failures (401/403)
+to stop immediately. The global WebSocket API does not expose those statuses.
+
+The contract comes from the [published OpenAPI definition](https://altinapi.hasfiyat.com/openapi.json)
+and [stream documentation](https://altinapi.hasfiyat.com/docs). Fixtures under
+`test/fixtures/` use public documentation examples and representative prices,
+with no account identifiers or credentials. Live integration on 2026-12-16 used
+four REST requests: the Harem list (36 items), an exact `HAS ALTIN,USD/TL` filter (2 items),
+daily `HAS ALTIN` history for December 14-15 (2 bars), and a direct, unfiltered
+inspection of the provider's `HAS ALTIN,USD/TL` response. That raw body had
+`count` 2, two `data` items titled exactly `HAS ALTIN` and `USD/TL`, and the
+top-level fields `source`, `count`, `data`, `dataAgeMs`, `stale` and
+`lastUpdate`, so the provider itself honors the filter. Responses matched the
+documented price and history fields. Live requests are verification only;
+do not poll in a loop or exceed the investigation limits above.
+
+A single 12-second live stream session on the same date received nine complete
+36-item arrays across two sequential connections. Forcibly terminating the
+first local socket triggered one reconnect and a fresh full snapshot; duration
+expiry then closed the final socket normally (code 1000). Authentication
+failures and cancellation are covered offline with local servers.
+
+## Key rotation
+
+The previously committed key remains in Git history. Removing `.env` from
+tracking does not revoke it. Rotate the key in Hasfiyat's API access panel,
+revoke the old key, then update your local `.env` (and any environment value).
+Rotation is a manual account-owner action; this project does not rewrite Git
+history. `.env`, dependencies, captures and downloaded bundles are ignored.
