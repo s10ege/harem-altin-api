@@ -216,7 +216,7 @@ The first version is a personal-use research tool, with no UI or hosted service.
 
 ## Client usage
 
-Requires Node.js 22 or newer. Install the single dependency with `npm ci`.
+Requires Node.js 22.13 or newer. Install the single dependency with `npm ci`.
 Run `npm test` for offline parsing and local HTTP/WebSocket tests; no credentials
 or external requests are used by the tests.
 
