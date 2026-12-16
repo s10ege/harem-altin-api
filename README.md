@@ -141,8 +141,9 @@ HASFIYAT_API_KEY=your-key-here
 
 Convert the old local `.env` curl command to this `KEY=value` shape before using
 the client. Pulling this change into a checkout that still tracks `.env` deletes
-that file, so copy the key out of it first, or use the rotated key. The client does not execute or parse curl commands. A nonempty
-environment value takes precedence over the file in the current directory.
+that file, so copy the key out of it first, or use the rotated key. The client
+does not execute or parse curl commands. A nonempty environment value takes
+precedence over the file in the current directory.
 
 ```sh
 node cli.js prices
@@ -156,8 +157,9 @@ node cli.js stream --source harem
 
 Prices defaults to the provider's Harem source. Symbol filters are applied by
 the provider; the client returns its `data`, `count` and metadata unchanged and
-fails if the response contains a title that was not requested exactly. Turkish `buy` and `sell` strings
-are preserved, including thousands separators and decimal precision. History
+fails if the response contains a title that was not requested exactly. Turkish
+`buy` and `sell` strings are preserved, including thousands separators and
+decimal precision. History
 returns numeric OHLC bars for one Harem symbol, or for every item with
 `--symbol '*'` as an object of bar arrays keyed by item name. It takes an
 explicit `--from`/`--to` window (from not after to) and period `1d` (default)
@@ -180,8 +182,8 @@ to stop immediately. The global WebSocket API does not expose those statuses.
 The contract comes from the [published OpenAPI definition](https://altinapi.hasfiyat.com/openapi.json)
 and [stream documentation](https://altinapi.hasfiyat.com/docs). Fixtures under
 `test/fixtures/` use public documentation examples and representative prices,
-with no account identifiers or credentials. Live integration on 2026-12-16 used four REST
-requests: the Harem list (36 items), an exact `HAS ALTIN,USD/TL` filter (2 items),
+with no account identifiers or credentials. Live integration on 2026-12-16 used
+four REST requests: the Harem list (36 items), an exact `HAS ALTIN,USD/TL` filter (2 items),
 daily `HAS ALTIN` history for December 14-15 (2 bars), and a direct, unfiltered
 inspection of the provider's `HAS ALTIN,USD/TL` response. That raw body had
 `count` 2, two `data` items titled exactly `HAS ALTIN` and `USD/TL`, and the
