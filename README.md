@@ -174,12 +174,18 @@ to stop immediately. The global WebSocket API does not expose those statuses.
 
 The contract comes from the [published OpenAPI definition](https://altinapi.hasfiyat.com/openapi.json)
 and [stream documentation](https://altinapi.hasfiyat.com/docs). Fixtures under
-`test/fixtures/` contain only public documentation examples, with no account
-identifiers or credentials. Live integration on 2026-12-16 used three REST
+`test/fixtures/` use public documentation examples and representative prices,
+with no account identifiers or credentials. Live integration on 2026-12-16 used three REST
 requests: the Harem list (36 items), an exact `HAS ALTIN,USD/TL` filter (2 items),
 and daily `HAS ALTIN` history for December 14-15 (2 bars). Responses matched the
 documented price and history fields. Live requests are verification only;
 do not poll in a loop or exceed the investigation limits above.
+
+A single 12-second live stream session on the same date received nine complete
+36-item arrays across two sequential connections. Forcibly terminating the
+first local socket triggered one reconnect and a fresh full snapshot; duration
+expiry then closed the final socket normally (code 1000). Authentication
+failures and cancellation are covered offline with local servers.
 
 ## Key rotation
 
