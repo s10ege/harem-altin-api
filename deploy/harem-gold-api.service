@@ -8,9 +8,11 @@ Type=simple
 User=harem-api
 Group=harem-api
 WorkingDirectory=/opt/harem-altin-api-REA
-# Copy config.example.json to /etc/harem-gold-api/config.json and edit host (e.g. Tailscale IP),
-# multiplier/symbolMultipliers, and optional apiKey. Or pass env vars directly via EnvironmentFile.
-Environment=CONFIG_PATH=/etc/harem-gold-api/config.json
+# Settings come from env vars in /etc/harem-gold-api/env (HOST, PORT, API_KEY, multipliers; see README).
+# To use a JSON config instead, copy config.example.json to /etc/harem-gold-api/config.json and
+# uncomment the CONFIG_PATH line: loadConfig fails at startup if CONFIG_PATH names a missing file.
+EnvironmentFile=/etc/harem-gold-api/env
+#Environment=CONFIG_PATH=/etc/harem-gold-api/config.json
 Environment=DB_PATH=/var/lib/harem-gold-api/prices.sqlite
 ExecStart=/usr/bin/node /opt/harem-altin-api-REA/server.js
 Restart=on-failure

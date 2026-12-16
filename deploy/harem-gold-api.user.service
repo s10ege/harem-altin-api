@@ -1,0 +1,19 @@
+# systemd user unit, for hosts without root (e.g. home-vps with Node from mise).
+# Install to ~/.config/systemd/user/harem-gold-api.service and set ExecStart's node path
+# to a Node >= 22.13 binary, e.g. `mise which node`. See README "Running on home-vps".
+[Unit]
+Description=Self-hosted Harem Gold-Price API (Anlik collector)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/apps/harem-gold-api
+EnvironmentFile=%h/.config/harem-gold-api/env
+ExecStart=%h/.local/share/mise/installs/node/26.14.0/bin/node %h/apps/harem-gold-api/server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

@@ -40,7 +40,7 @@ Every response and history row always retains both the adjusted values (`buy`, `
 - `GET /prices` - Latest snapshot across all instruments, including per-symbol `buy`, `sell`, `rawBuy`, `rawSell`, `multiplier`, `percent`, lossless `raw`, `providerTimestamp` (resolved from Europe/Istanbul UTC+3), `providerTimestampRaw`, `ageMs`, and `stale` (no update for more than 60 s). Returns `503` only before the first upstream snapshot arrives; if upstream later fails, keeps serving the last-known snapshot with `stale: true`, `upstreamOk: false`, and `lastError`.
 - `GET /prices/:symbol` - Single instrument view (case-insensitive symbol lookup) with top-level `stale` reflecting both symbol and feed freshness.
 - `GET /history?symbol=&from=&to=&limit=` - Reads accumulated ticks from the local SQLite database. `symbol` is optional (omit for all symbols) and case-insensitive. `from` and `to` accept `YYYY-MM-DD` (UTC day bounds) or ISO-8601 timestamps with timezone. `limit` defaults to `1000` (max `10000`). Returns the most recent `limit` ticks in the range, ordered oldest to newest, with `truncated: true` when older ticks in the range were left out (narrow `from`/`to` to reach them). Ticks are appended whenever a symbol's quote or provider timestamp changes. History accumulates continuously with no pruning: at the default 3s polling, expect roughly 150-200 MB/day (live feed changes ~20 symbols per poll even in quiet hours; only weekends are much quieter). A retention/pruning cap is possible future configuration.
-- `GET /health` - Lightweight liveness/readiness status (`200` once a snapshot is loaded, `503` before initial snapshot).
+- `GET /health` - Lightweight liveness/readiness status (`200` once a snapshot is loaded, `503` before initial snapshot). When `API_KEY` is set, `/health` requires the key too (`401` without it), so health checkers must send it.
 - `WS /stream` - Pushes `{ "type": "snapshot", ... }` JSON frames immediately on connect and on each collector update (including transitions to stale/degraded state).
 
 ## Architecture and source seam
@@ -63,17 +63,54 @@ HOST=100.x.y.z PORT=8787 DB_PATH=/var/lib/harem-gold-api/prices.sqlite \
   node server.js
 ```
 
-Systemd unit (see `deploy/harem-gold-api.service`). The unit runs `/usr/bin/node`, which must be Node `>= 22.13` (for `node:sqlite`); a Node installed under a home directory (e.g. via mise) is not usable because the unit sets `ProtectHome=true`.
+### Systemd user unit (no root, e.g. `home-vps`)
+
+Use `deploy/harem-gold-api.user.service` when you cannot install system-wide or Node comes from mise (no `/usr/bin/node`). It runs from `~/apps/harem-gold-api` and reads settings from `~/.config/harem-gold-api/env`. Node must be `>= 22.13` (for `node:sqlite`).
+
+```sh
+# 1. Put the code in place: clone on the host...
+git clone https://github.com/s10ege/harem-altin-api-REA.git ~/apps/harem-gold-api
+# ...or ship a ref from a laptop clone over ssh:
+#   git archive --format=tar main | ssh home-vps 'mkdir -p ~/apps/harem-gold-api && tar -x -C ~/apps/harem-gold-api'
+
+# 2. Install production dependencies with the Node the unit will run
+( cd ~/apps/harem-gold-api && npm ci --omit=dev )
+
+# 3. Create the mode-0600 env file (HOST is the host's Tailscale address)
+mkdir -p -m 700 ~/.config/harem-gold-api
+( umask 077 && cat > ~/.config/harem-gold-api/env <<EOF
+HOST=100.x.y.z
+PORT=8787
+API_KEY=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')
+EOF
+)
+
+# 4. Install the user unit; edit ExecStart if `mise which node` gives another path
+mkdir -p ~/.config/systemd/user
+cp ~/apps/harem-gold-api/deploy/harem-gold-api.user.service ~/.config/systemd/user/harem-gold-api.service
+systemctl --user daemon-reload
+
+# 5. Keep it running after logout and start it at boot (needs root once)
+sudo loginctl enable-linger "$USER"
+
+systemctl --user enable --now harem-gold-api
+systemctl --user status harem-gold-api
+```
+
+`DB_PATH` defaults to `./data/prices.sqlite`, under the unit's working directory.
+
+### Systemd system unit (hosts with root)
+
+`deploy/harem-gold-api.service` runs `/usr/bin/node`, which must be Node `>= 22.13` (for `node:sqlite`); a Node installed under a home directory (e.g. via mise) is not usable because the unit sets `ProtectHome=true`. It reads settings from `/etc/harem-gold-api/env`; to use a JSON config instead, follow the comment in the unit.
 
 ```sh
 sudo git clone https://github.com/s10ege/harem-altin-api-REA.git /opt/harem-altin-api-REA
 cd /opt/harem-altin-api-REA && sudo npm ci --omit=dev
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin harem-api
 sudo mkdir -p /etc/harem-gold-api /var/lib/harem-gold-api
-sudo cp config.example.json /etc/harem-gold-api/config.json
-# Edit /etc/harem-gold-api/config.json (set host to Tailscale IP, tune multipliers, optional apiKey)
-sudo chown -R harem-api:harem-api /etc/harem-gold-api /var/lib/harem-gold-api
-sudo chmod 640 /etc/harem-gold-api/config.json
+sudo install -m 600 /dev/null /etc/harem-gold-api/env
+# Edit /etc/harem-gold-api/env: HOST=<Tailscale IP>, PORT=8787, API_KEY=<secret>, optional multipliers
+sudo chown harem-api:harem-api /var/lib/harem-gold-api
 sudo cp deploy/harem-gold-api.service /etc/systemd/system/harem-gold-api.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now harem-gold-api
