@@ -1,6 +1,6 @@
 # systemd user unit for hosts without root (e.g. home-vps, Node from mise, no /usr/bin/node).
 # 1. Put the code in ~/apps/harem-gold-api (git clone, or `git archive <ref> | ssh host tar -x -C ...`)
-#    and run `npm ci --omit=dev` there with Node >= 20.3 (or 18.17+ on Node 18).
+#    and run `npm ci --omit=dev` there with Node >= 22.
 # 2. Create ~/.config/harem-gold-api/env, mode 0600: HOST=<Tailscale IP>, PORT=8787, API_KEY=<secret>.
 # 3. Set ExecStart's node path to your Node (e.g. the output of `mise which node`).
 # 4. Copy to ~/.config/systemd/user/harem-gold-api.service, then

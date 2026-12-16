@@ -30,7 +30,7 @@ A single collector polls the public price feed of [anlikaltinfiyatlari.com](http
 
 ### Quickstart
 
-You need [Node.js](https://nodejs.org) 20.3 or newer (18.17 or newer on Node 18).
+You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```sh
 git clone https://github.com/s10ege/harem-altin-api.git harem-gold-api
@@ -157,7 +157,7 @@ Every quote keeps the adjusted values (`buy`, `sell`), the original values (`raw
 
 ### Deploy anywhere
 
-Any Linux machine with Node.js 20.3+ (or 18.17+) works: a cloud VPS, a home server, a Raspberry Pi-class mini PC. Pick one of the two systemd units in `deploy/`.
+Any Linux machine with Node.js 22+ works: a cloud VPS, a home server, a Raspberry Pi-class mini PC. Pick one of the two systemd units in `deploy/`.
 
 #### System-wide unit (with root)
 
@@ -314,7 +314,7 @@ Tek bir toplayıcı, Harem Altın'ın Kapalıçarşı fiyatlarını yayınlayan 
 
 ### Hızlı başlangıç
 
-[Node.js](https://nodejs.org) 20.3 veya üzeri gerekir (Node 18'de 18.17 veya üzeri).
+[Node.js](https://nodejs.org) 22 veya üzeri gerekir.
 
 ```sh
 git clone https://github.com/s10ege/harem-altin-api.git harem-gold-api
@@ -351,7 +351,7 @@ Ayrıntılı alanlar ve JavaScript örnekleri için [API reference](#api-referen
 
 ### Her yerde çalıştırın
 
-Node.js 20.3+ (veya 18.17+) olan her Linux makine uygundur: bulut VPS, ev sunucusu, mini PC. `deploy/` klasöründe iki systemd birimi vardır:
+Node.js 22+ olan her Linux makine uygundur: bulut VPS, ev sunucusu, mini PC. `deploy/` klasöründe iki systemd birimi vardır:
 
 - **Sistem birimi (root ile):** `deploy/harem-gold-api.service`, ayrı bir `harem-api` kullanıcısıyla, `/usr/bin/node` kullanarak ve ayarları `/etc/harem-gold-api/env` dosyasından okuyarak çalışır.
 - **Kullanıcı birimi (çalıştırmak için root gerekmez):** `deploy/harem-gold-api.user.service`, kendi hesabınızla `~/apps/harem-gold-api` dizininden çalışır ve ayarları `~/.config/harem-gold-api/env` dosyasından okur. `ExecStart` satırındaki node yolunu `which node` çıktısıyla değiştirin. Oturumu kapattıktan sonra da çalışması ve açılışta başlaması için bir kez `sudo loginctl enable-linger "$USER"` çalıştırın.
