@@ -1,6 +1,12 @@
-# systemd user unit, for hosts without root (e.g. home-vps with Node from mise).
-# Install to ~/.config/systemd/user/harem-gold-api.service and set ExecStart's node path
-# to a Node >= 22.13 binary, e.g. `mise which node`. See README "Running on home-vps".
+# systemd user unit for hosts without root (e.g. home-vps, Node from mise, no /usr/bin/node).
+# 1. Put the code in ~/apps/harem-gold-api (git clone, or `git archive <ref> | ssh host tar -x -C ...`)
+#    and run `npm ci --omit=dev` there with Node >= 22.13 (for node:sqlite).
+# 2. Create ~/.config/harem-gold-api/env, mode 0600: HOST=<Tailscale IP>, PORT=8787, API_KEY=<secret>.
+#    DB_PATH defaults to ./data/prices.sqlite under WorkingDirectory.
+# 3. Set ExecStart's node path to your Node (e.g. the output of `mise which node`).
+# 4. Copy to ~/.config/systemd/user/harem-gold-api.service, then
+#    `systemctl --user daemon-reload && systemctl --user enable --now harem-gold-api`.
+# 5. Run `sudo loginctl enable-linger <user>` once, or the unit stops at logout and won't start at boot.
 [Unit]
 Description=Self-hosted Harem Gold-Price API (Anlik collector)
 After=network-online.target
