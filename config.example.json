@@ -2,7 +2,6 @@
   "host": "127.0.0.1",
   "port": 8787,
   "pollIntervalMs": 3000,
-  "dbPath": "./data/prices.sqlite",
   "apiKey": "",
   "multiplier": 1.0,
   "symbolMultipliers": {

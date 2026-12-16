@@ -1,7 +1,6 @@
 import { parseArgs } from 'node:util';
 import { loadConfig } from './src/config.js';
 import { createAnlikSource } from './src/sources/anlik.js';
-import { createStore } from './src/store.js';
 import { createCollector } from './src/collector.js';
 import { createApp } from './src/app.js';
 
@@ -12,7 +11,6 @@ Environment variables (override config file):
   HOST                 Bind address (default: 127.0.0.1)
   PORT                 Listen port (default: 8787)
   POLL_INTERVAL_MS     Upstream poll interval in ms, >= 1000 (default: 3000)
-  DB_PATH              SQLite database path (default: ./data/prices.sqlite)
   API_KEY              Optional shared secret for REST/WS auth
   PRICE_MULTIPLIER     Default multiplicative factor > 0 (default: 1.0)
   SYMBOL_MULTIPLIERS   Per-symbol overrides as JSON, e.g. {"CEYREK":1.005}`;
@@ -40,10 +38,8 @@ async function main() {
   });
 
   const source = createAnlikSource();
-  const store = createStore(config.dbPath);
   const collector = createCollector({
     source,
-    store,
     multiplier: config.multiplier,
     symbolMultipliers: config.symbolMultipliers,
     pollIntervalMs: config.pollIntervalMs,
@@ -51,7 +47,7 @@ async function main() {
       console.error(`[collector] ${error?.message || 'Unknown error'}`);
     },
   });
-  const app = createApp({ collector, store, apiKey: config.apiKey });
+  const app = createApp({ collector, apiKey: config.apiKey });
 
   let shuttingDown = false;
   async function shutdown(signal) {
@@ -61,7 +57,6 @@ async function main() {
     try {
       await collector.stop();
       await app.close();
-      store.close();
     } catch (error) {
       console.error(`[server] Shutdown error: ${error?.message || error}`);
       process.exitCode = 1;
@@ -74,7 +69,7 @@ async function main() {
   const { host, port } = await app.listen({ host: config.host, port: config.port });
   const overrideCount = Object.keys(config.symbolMultipliers).length;
   console.log(
-    `[server] Listening on http://${host}:${port} (source=${source.name}, poll=${config.pollIntervalMs}ms, multiplier=${config.multiplier}, overrides=${overrideCount}, auth=${config.apiKey ? 'enabled' : 'disabled'}, db=${config.dbPath})`,
+    `[server] Listening on http://${host}:${port} (source=${source.name}, poll=${config.pollIntervalMs}ms, multiplier=${config.multiplier}, overrides=${overrideCount}, auth=${config.apiKey ? 'enabled' : 'disabled'})`,
   );
 
   void collector.start();
