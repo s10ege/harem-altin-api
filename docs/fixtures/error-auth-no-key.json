@@ -1,0 +1,6 @@
+{
+  "error": "API anahtarı gönderilmedi. İsteğe Authorization: Bearer <anahtar> veya x-api-key başlığı ekleyin.",
+  "reason": "no_key",
+  "clientIp": "203.0.113.10",
+  "domain": null
+}
