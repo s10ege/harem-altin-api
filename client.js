@@ -35,13 +35,17 @@ export function parsePriceResponse(body, { source, symbols } = {}) {
   return body;
 }
 
+const validBars = bars => Array.isArray(bars) && bars.every(bar => bar && typeof bar.time === 'string' &&
+  ['open', 'high', 'low', 'close'].every(field => Number.isFinite(bar[field])));
+
 export function parseHistory(body, symbol) {
-  if (!body || body.source !== 'harem' || body.symbol !== symbol || !Array.isArray(body.data) ||
-    body.data.some(bar => !bar || typeof bar.time !== 'string' ||
-      ['open', 'high', 'low', 'close'].some(field => !Number.isFinite(bar[field])))) {
+  const all = symbol === '*';
+  if (!body || body.source !== 'harem' || (all
+    ? !body.data || typeof body.data !== 'object' || Array.isArray(body.data) || !Object.values(body.data).every(validBars)
+    : body.symbol !== symbol || !validBars(body.data))) {
     throw new Error('Invalid history response or unexpected symbol');
   }
-  if (body.count !== undefined && body.count !== body.data.length) throw new Error('Invalid history count');
+  if (!all && body.count !== undefined && body.count !== body.data.length) throw new Error('Invalid history count');
   return body;
 }
 

@@ -149,6 +149,7 @@ node cli.js prices
 node cli.js prices --source harem --symbols 'HAS ALTIN,USD/TL'
 node cli.js history --symbol 'HAS ALTIN' --from 2026-12-14 --to 2026-12-15
 node cli.js history --symbol 'HAS ALTIN' --from 2026-12-14 --to 2026-12-15 --period 1h
+node cli.js history --symbol '*' --from 2026-11-01 --to 2026-12-15
 node cli.js stream --source harem --duration 60
 node cli.js stream --source harem
 ```
@@ -157,8 +158,11 @@ Prices defaults to the provider's Harem source. Symbol filters are applied by
 the provider; the client returns its `data`, `count` and metadata unchanged and
 fails if the response contains a title that was not requested exactly. Turkish `buy` and `sell` strings
 are preserved, including thousands separators and decimal precision. History
-returns numeric OHLC bars for one Harem symbol, with an explicit window of at
-most seven inclusive days and period `1d` (default) or `1h`.
+returns numeric OHLC bars for one Harem symbol, or for every item with
+`--symbol '*'` as an object of bar arrays keyed by item name. It takes an
+explicit `--from`/`--to` window (from not after to) and period `1d` (default)
+or `1h`. The provider returns at most 366 daily or 31 hourly days per request,
+keeping the latest days of a longer window.
 
 REST commands print one JSON object. Stream prints each complete price array
 as a JSON line, without accumulating deltas. `--duration` accepts seconds up to

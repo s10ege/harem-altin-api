@@ -69,6 +69,15 @@ test('history validates requested symbol and numeric OHLC', async () => {
   assert.throws(() => parseHistory({ ...body, data: [{ ...body.data[0], close: '6.595,40' }] }, 'HAS ALTIN'));
 });
 
+test('history for symbol * accepts the documented object of bar arrays', async () => {
+  const all = await fixture('history-all');
+  assert.deepEqual(parseHistory(all, '*'), all);
+  assert.equal(parseHistory(all, '*').data['USD/TL'][1].close, 42.41);
+  assert.throws(() => parseHistory({ ...all, data: { ...all.data, 'USD/TL': [{ ...all.data['USD/TL'][0], close: '42,36' }] } }, '*'));
+  assert.throws(() => parseHistory({ ...all, data: all.data['USD/TL'] }, '*'));
+  assert.throws(() => parseHistory({ ...all, symbol: 'HAS ALTIN' }, 'HAS ALTIN'));
+});
+
 test('REST paths, headers, query encoding, parsing and no retry on failures', async t => {
   let calls = 0, filter = true;
   const { base } = await server(t, async (req, res) => {
@@ -76,8 +85,9 @@ test('REST paths, headers, query encoding, parsing and no retry on failures', as
     assert.equal(req.headers.authorization, 'Bearer test-only');
     const url = new URL(req.url, 'http://local');
     if (url.pathname.endsWith('history')) {
-      assert.equal(url.searchParams.get('symbol'), 'HAS ALTIN');
-      res.end(JSON.stringify(await fixture('history')));
+      const symbol = url.searchParams.get('symbol');
+      assert.ok(['HAS ALTIN', '*'].includes(symbol));
+      res.end(JSON.stringify(await fixture(symbol === '*' ? 'history-all' : 'history')));
     } else {
       assert.equal(url.searchParams.get('symbols'), 'HAS ALTIN,USD/TL');
       const body = await fixture('prices');
@@ -87,9 +97,10 @@ test('REST paths, headers, query encoding, parsing and no retry on failures', as
   const result = await prices({ key: 'test-only', source: 'harem', symbols: ['HAS ALTIN', 'USD/TL'], base });
   assert.deepEqual([result.count, result.data.map(item => item.title), result.dataAgeMs], [2, ['HAS ALTIN', 'USD/TL'], 1200]);
   assert.equal((await history({ key: 'test-only', symbol: 'HAS ALTIN', from: '2026-10-19', to: '2026-10-19', base })).count, 1);
+  assert.deepEqual(Object.keys((await history({ key: 'test-only', symbol: '*', from: '2026-09-01', to: '2026-10-20', base })).data), ['HAS ALTIN', 'USD/TL']);
   filter = false;
   await assert.rejects(prices({ key: 'test-only', source: 'harem', symbols: ['HAS ALTIN', 'USD/TL'], base }), /Unexpected price symbol/);
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
 });
 
 for (const status of [401, 403, 429, 500]) test(`REST HTTP ${status} fails once without echoing response secrets`, async t => {
@@ -162,4 +173,23 @@ test('CLI help, invalid options and dates work offline and redact parse errors',
     assert.ok(!(out + err).includes('test-secret'));
   }
   assert.equal(redact('test-secret token=test-secret', 'test-secret'), '[REDACTED] token=[REDACTED]');
+});
+
+test('CLI history accepts long windows and * but rejects reversed windows and other periods', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'hasfiyat-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const cli = new URL('../cli.js', import.meta.url);
+  const run = async args => {
+    const proc = spawn(process.execPath, [cli.pathname, 'history', ...args], { cwd: dir, env: { PATH: process.env.PATH } });
+    let err = '';
+    proc.stderr.on('data', chunk => { err += chunk; });
+    const [code] = await once(proc, 'close');
+    assert.equal(code, 1);
+    return err;
+  };
+  assert.match(await run(['--symbol', 'HAS ALTIN', '--from', '2026-10-04', '--to', '2026-12-15']), /Set HASFIYAT_API_KEY/);
+  assert.match(await run(['--symbol', '*', '--from', '2026-12-01', '--to', '2026-12-15', '--period', '1h']), /Set HASFIYAT_API_KEY/);
+  assert.match(await run(['--symbol', 'HAS ALTIN', '--from', '2026-12-15', '--to', '2026-12-14']), /from not after to/);
+  assert.match(await run(['--symbol', 'HAS ALTIN,USD/TL', '--from', '2026-12-14', '--to', '2026-12-15']), /one symbol/);
+  assert.match(await run(['--symbol', 'HAS ALTIN', '--from', '2026-12-14', '--to', '2026-12-15', '--period', '1w']), /1d or 1h/);
 });

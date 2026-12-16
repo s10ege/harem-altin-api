@@ -6,7 +6,8 @@ const usage = `Usage:
   node cli.js history --symbol "HAS ALTIN" --from YYYY-MM-DD --to YYYY-MM-DD [--period 1d|1h]
   node cli.js stream [--source harem] [--duration SECONDS]
 
-REST output is JSON; stream output is one complete price array per line.
+REST output is JSON; history --symbol "*" returns every item.
+Stream output is one complete price array per line.
 Without --duration, stream runs until Ctrl-C. Errors go to stderr.`;
 let key;
 try {
@@ -28,9 +29,8 @@ try {
     }
     if (command === 'history') {
       const validDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s ?? '') && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
-      if (!options.symbol?.trim() || /[,\*]/.test(options.symbol)) throw new Error('History requires one symbol');
-      if (!validDate(options.from) || !validDate(options.to) || options.from > options.to ||
-        (Date.parse(options.to) - Date.parse(options.from)) / 86400000 > 6) throw new Error('History requires a valid window of at most seven inclusive days');
+      if (!options.symbol?.trim() || options.symbol.includes(',')) throw new Error('History requires one symbol or *');
+      if (!validDate(options.from) || !validDate(options.to) || options.from > options.to) throw new Error('History requires valid --from and --to dates with from not after to');
       if (options.period && !['1d', '1h'].includes(options.period)) throw new Error('Period must be 1d or 1h');
     }
     if (options.duration !== undefined) {
