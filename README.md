@@ -59,7 +59,7 @@ Environment variables override JSON settings. For a file, use `node server.js --
 When `API_KEY` is set, send `Authorization: Bearer <key>` (including for health), or `?token=<key>` for WebSocket.
 
 ```sh
-curl -H "Authorization: Bearer $API_KEY" http://127.0.0.1:8787/prices/GRAM
+curl -H "Authorization: Bearer <key>" http://127.0.0.1:8787/prices/GRAM
 ```
 
 WebSocket: `ws://127.0.0.1:8787/stream?token=<key>`; use `wss://` behind HTTPS and reconnect with backoff.
@@ -120,7 +120,7 @@ Docker'da dış adres ve port `BIND_ADDRESS` / `BIND_PORT` ile ayarlanır; varsa
 `API_KEY` ayarlıysa tüm uç noktalar `Authorization: Bearer <anahtar>` ister; WebSocket için `?token=<anahtar>` da kullanılabilir.
 
 ```sh
-curl -H "Authorization: Bearer $API_KEY" http://127.0.0.1:8787/prices/GRAM
+curl -H "Authorization: Bearer <anahtar>" http://127.0.0.1:8787/prices/GRAM
 ```
 
 WebSocket: `ws://127.0.0.1:8787/stream?token=<anahtar>`; HTTPS arkasında `wss://` kullanın, bağlantı kesilirse bekleyerek yeniden bağlanın.
