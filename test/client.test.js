@@ -49,6 +49,17 @@ test('price parsing preserves Turkish strings and exact symbol filtering', async
   for (const value of [null, {}, [{ title: 'A', buy: 1, sell: '2' }]]) assert.throws(() => parsePrices(value));
 });
 
+test('dot-only thousands and optional numeric fields survive REST and stream parsing', async () => {
+  const body = await fixture('numeric-prices');
+  const result = parsePriceResponse(body, { source: 'harem' });
+  assert.deepEqual(result, body);
+  assert.equal(result.data[0].buy, '10.467');
+  assert.equal(result.data[0].buyNum, 10467);
+  assert.equal(result.data[1].buy, '211.907');
+  assert.equal(result.data[1].buyNum, 211907);
+  assert.deepEqual(parsePrices(body.data), body.data);
+});
+
 test('history validates requested symbol and numeric OHLC', async () => {
   const body = await fixture('history');
   assert.equal(parseHistory(body, 'HAS ALTIN').data[0].close, 6595.4);
