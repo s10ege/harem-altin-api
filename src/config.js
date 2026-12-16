@@ -28,28 +28,15 @@ function parseFloatOption(value, label) {
 }
 
 export function parseSymbolMultipliersEnv(raw) {
-  const trimmed = String(raw).trim();
-  if (!trimmed) return {};
-  if (trimmed.startsWith('{')) {
-    let parsed;
-    try { parsed = JSON.parse(trimmed); }
-    catch { throw new Error('Invalid SYMBOL_MULTIPLIERS: malformed JSON'); }
-    return normalizeSymbolMultipliers(parsed);
-  }
-  const map = {};
-  for (const part of trimmed.split(',')) {
-    const entry = part.trim();
-    if (!entry) continue;
-    const eq = entry.indexOf('=');
-    if (eq <= 0) {
-      throw new Error('Invalid SYMBOL_MULTIPLIERS: expected JSON object or SYMBOL=FACTOR pairs');
-    }
-    const symbol = entry.slice(0, eq).trim();
-    const factor = Number(entry.slice(eq + 1).trim());
-    if (!symbol) throw new Error('Invalid SYMBOL_MULTIPLIERS: empty symbol name');
-    map[symbol] = validateMultiplier(factor, `symbol multiplier for ${symbol}`);
-  }
-  return normalizeSymbolMultipliers(map);
+  let parsed;
+  try { parsed = JSON.parse(raw); }
+  catch { throw new Error('Invalid SYMBOL_MULTIPLIERS: must be a JSON object such as {"CEYREK":1.008}'); }
+  return normalizeSymbolMultipliers(parsed);
+}
+
+function envValue(env, name) {
+  const value = env[name];
+  return value === undefined || String(value).trim() === '' ? undefined : value;
 }
 
 function validateUrl(value, label) {
@@ -77,55 +64,43 @@ export async function loadConfig({ env = process.env, configPath = env.CONFIG_PA
     }
   }
 
-  const host = (env.HOST ?? fileConfig.host ?? DEFAULTS.host).trim();
+  const host = String(envValue(env, 'HOST') ?? fileConfig.host ?? DEFAULTS.host).trim();
   if (!host) throw new Error('Invalid host: must not be empty');
 
   const port = parseIntOption(
-    env.PORT !== undefined && env.PORT !== '' ? env.PORT : (fileConfig.port ?? DEFAULTS.port),
+    envValue(env, 'PORT') ?? fileConfig.port ?? DEFAULTS.port,
     'port',
     { min: 0, max: 65535 },
   );
 
   const pollIntervalMs = parseIntOption(
-    env.POLL_INTERVAL_MS !== undefined && env.POLL_INTERVAL_MS !== ''
-      ? env.POLL_INTERVAL_MS
-      : (fileConfig.pollIntervalMs ?? DEFAULTS.pollIntervalMs),
+    envValue(env, 'POLL_INTERVAL_MS') ?? fileConfig.pollIntervalMs ?? DEFAULTS.pollIntervalMs,
     'pollIntervalMs',
     { min: 1000 },
   );
 
   const staleAfterMs = parseIntOption(
-    env.STALE_AFTER_MS !== undefined && env.STALE_AFTER_MS !== ''
-      ? env.STALE_AFTER_MS
-      : (fileConfig.staleAfterMs ?? DEFAULTS.staleAfterMs),
+    envValue(env, 'STALE_AFTER_MS') ?? fileConfig.staleAfterMs ?? DEFAULTS.staleAfterMs,
     'staleAfterMs',
     { min: 1000 },
   );
 
-  const dbPath = String(
-    env.DB_PATH !== undefined && env.DB_PATH !== '' ? env.DB_PATH : (fileConfig.dbPath ?? DEFAULTS.dbPath),
-  ).trim();
+  const dbPath = String(envValue(env, 'DB_PATH') ?? fileConfig.dbPath ?? DEFAULTS.dbPath).trim();
   if (!dbPath) throw new Error('Invalid dbPath: must not be empty');
 
-  const apiKey = String(
-    env.API_KEY !== undefined ? env.API_KEY : (fileConfig.apiKey ?? DEFAULTS.apiKey),
-  ).trim();
+  const apiKey = String(envValue(env, 'API_KEY') ?? fileConfig.apiKey ?? DEFAULTS.apiKey).trim();
 
   const multiplier = parseFloatOption(
-    env.PRICE_MULTIPLIER !== undefined && env.PRICE_MULTIPLIER !== ''
-      ? env.PRICE_MULTIPLIER
-      : (fileConfig.multiplier ?? DEFAULTS.multiplier),
+    envValue(env, 'PRICE_MULTIPLIER') ?? fileConfig.multiplier ?? DEFAULTS.multiplier,
     'multiplier',
   );
 
-  const symbolMultipliers = env.SYMBOL_MULTIPLIERS !== undefined && env.SYMBOL_MULTIPLIERS !== ''
+  const symbolMultipliers = envValue(env, 'SYMBOL_MULTIPLIERS') !== undefined
     ? parseSymbolMultipliersEnv(env.SYMBOL_MULTIPLIERS)
     : normalizeSymbolMultipliers(fileConfig.symbolMultipliers ?? DEFAULTS.symbolMultipliers);
 
   const anlikUrl = validateUrl(
-    env.ANLIK_URL !== undefined && env.ANLIK_URL !== ''
-      ? env.ANLIK_URL
-      : (fileConfig.anlikUrl ?? DEFAULTS.anlikUrl),
+    envValue(env, 'ANLIK_URL') ?? fileConfig.anlikUrl ?? DEFAULTS.anlikUrl,
     'anlikUrl',
   );
 

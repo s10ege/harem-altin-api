@@ -87,7 +87,7 @@ test('loadConfig supports defaults, JSON file, env overrides, and strict validat
       HOST: '127.0.0.1',
       PORT: '8080',
       PRICE_MULTIPLIER: '1.01',
-      SYMBOL_MULTIPLIERS: 'GRAM=1.002,CEYREK=1.009',
+      SYMBOL_MULTIPLIERS: '{"GRAM":1.002,"CEYREK":1.009}',
       API_KEY: 'env-secret',
     },
   });
@@ -98,6 +98,16 @@ test('loadConfig supports defaults, JSON file, env overrides, and strict validat
   assert.equal(overridden.apiKey, 'env-secret');
 
   assert.deepEqual(parseSymbolMultipliersEnv('{"HAS":1.005}'), { HAS: 1.005 });
+  assert.throws(() => parseSymbolMultipliersEnv('GRAM=1.002'), /SYMBOL_MULTIPLIERS/);
+
+  // Blank env values fall back to the config file instead of overriding it
+  const blankEnv = await loadConfig({ configPath, env: { API_KEY: '', HOST: '', PORT: '  ' } });
+  assert.equal(blankEnv.apiKey, 'file-secret');
+  assert.equal(blankEnv.host, '100.64.0.10');
+  assert.equal(blankEnv.port, 9000);
+  const blankEnvNoFile = await loadConfig({ env: { API_KEY: '', HOST: '' } });
+  assert.equal(blankEnvNoFile.apiKey, '');
+  assert.equal(blankEnvNoFile.host, '127.0.0.1');
   await assert.rejects(() => loadConfig({ env: { POLL_INTERVAL_MS: '500' } }), /pollIntervalMs/);
   await assert.rejects(() => loadConfig({ env: { PRICE_MULTIPLIER: '0' } }), /multiplier/);
   await assert.rejects(() => loadConfig({ env: { PORT: '70000' } }), /port/);
@@ -134,13 +144,28 @@ test('store persists ticks to SQLite, deduplicates unchanged quotes, and support
   t.after(() => reopened.close());
   assert.equal(reopened.appendSnapshot(s3Changed), 0);
 
-  const hasTicks = reopened.queryHistory({ symbol: 'HAS' });
+  const { ticks: hasTicks, truncated } = reopened.queryHistory({ symbol: 'HAS' });
+  assert.equal(truncated, false);
   assert.equal(hasTicks.length, 2);
   assert.equal(hasTicks[0].buy, 6083.24);
   assert.equal(hasTicks[0].raw.alis, '6083.24');
   assert.equal(hasTicks[1].buy, 6090);
 
-  const windowed = reopened.queryHistory({ symbol: 'HAS', fromMs: t2, toMs: t3 });
+  assert.deepEqual(reopened.queryHistory({ symbol: 'has' }).ticks.map(tick => tick.buy), [6083.24, 6090]);
+
+  // A capped query returns the newest ticks (oldest to newest) and flags truncation
+  const t4 = Date.parse('2026-12-16T21:00:15.000Z');
+  const s4 = makeSnapshot({ fetchedAtMs: t4, hasBuy: 6095.0, hasSell: 6130.0 });
+  s4.items = s4.items.map(i => ({ ...i, rawBuy: i.buy, rawSell: i.sell, multiplier: 1 }));
+  assert.equal(reopened.appendSnapshot(s4), 1);
+  const capped = reopened.queryHistory({ symbol: 'HAS', limit: 2 });
+  assert.equal(capped.truncated, true);
+  assert.deepEqual(capped.ticks.map(tick => tick.buy), [6090, 6095]);
+  const exact = reopened.queryHistory({ symbol: 'HAS', limit: 3 });
+  assert.equal(exact.truncated, false);
+  assert.deepEqual(exact.ticks.map(tick => tick.buy), [6083.24, 6090, 6095]);
+
+  const { ticks: windowed } = reopened.queryHistory({ symbol: 'HAS', fromMs: t2, toMs: t3 });
   assert.equal(windowed.length, 1);
   assert.equal(windowed[0].ingestedAt, new Date(t3).toISOString());
 });
@@ -253,7 +278,8 @@ test('REST endpoints, history filtering, optional API key, and WebSocket /stream
 
   // Auth enforcement
   assert.equal((await fetch(`${base}/prices`)).status, 401);
-  assert.equal((await fetch(`${base}/prices`, { headers: { 'X-API-Key': 'wrong' } })).status, 401);
+  assert.equal((await fetch(`${base}/prices`, { headers: { Authorization: 'Bearer wrong' } })).status, 401);
+  assert.equal((await fetch(`${base}/prices`, { headers: { 'X-API-Key': apiKey } })).status, 401);
 
   // 503 before initial snapshot arrives
   const preHealth = await fetch(`${base}/health`, { headers: authHeaders });
@@ -265,7 +291,7 @@ test('REST endpoints, history filtering, optional API key, and WebSocket /stream
   await collector.pollOnce();
 
   // GET /prices
-  const pricesRes = await fetch(`${base}/prices`, { headers: { 'X-API-Key': apiKey } });
+  const pricesRes = await fetch(`${base}/prices`, { headers: authHeaders });
   assert.equal(pricesRes.status, 200);
   const pricesBody = await pricesRes.json();
   assert.equal(pricesBody.count, 3);
@@ -330,7 +356,15 @@ test('REST endpoints, history filtering, optional API key, and WebSocket /stream
   const histBody = await histRes.json();
   assert.equal(histBody.symbol, 'HAS');
   assert.equal(histBody.count, 2);
+  assert.equal(histBody.truncated, false);
   assert.deepEqual(histBody.ticks.map(item => item.rawBuy), [6081, 6082]);
+
+  const lowerHistBody = await (await fetch(`${base}/history?symbol=has`, { headers: authHeaders })).json();
+  assert.deepEqual(lowerHistBody.ticks.map(item => item.rawBuy), [6081, 6082]);
+
+  const cappedHistBody = await (await fetch(`${base}/history?symbol=HAS&limit=1`, { headers: authHeaders })).json();
+  assert.equal(cappedHistBody.truncated, true);
+  assert.deepEqual(cappedHistBody.ticks.map(item => item.rawBuy), [6082]);
 
   // History query validation
   assert.equal((await fetch(`${base}/history?from=2026-02-30`, { headers: authHeaders })).status, 400);

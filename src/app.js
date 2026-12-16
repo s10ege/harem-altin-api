@@ -23,10 +23,6 @@ function extractApiKey(req, url, { allowQueryToken = false } = {}) {
     const match = /^Bearer\s+(.+)$/i.exec(auth.trim());
     if (match) return match[1].trim();
   }
-  const headerKey = req.headers['x-api-key'];
-  if (typeof headerKey === 'string' && headerKey.trim()) {
-    return headerKey.trim();
-  }
   if (allowQueryToken) {
     const token = url.searchParams.get('token');
     if (token && token.trim()) return token.trim();
@@ -229,13 +225,14 @@ export function createApp({ collector, store, apiKey = '' } = {}) {
         limit = parsed;
       }
 
-      const ticks = store.queryHistory({ symbol, fromMs, toMs, limit });
+      const { ticks, truncated } = store.queryHistory({ symbol, fromMs, toMs, limit });
       sendJson(res, 200, {
         symbol,
         from: fromMs !== null ? new Date(fromMs).toISOString() : null,
         to: toMs !== null ? new Date(toMs).toISOString() : null,
         limit,
         count: ticks.length,
+        truncated,
         ticks,
       });
       return;

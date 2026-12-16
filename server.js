@@ -16,7 +16,7 @@ Environment variables (override config file):
   DB_PATH              SQLite database path (default: ./data/prices.sqlite)
   API_KEY              Optional shared secret for REST/WS auth
   PRICE_MULTIPLIER     Default multiplicative factor > 0 (default: 1.0)
-  SYMBOL_MULTIPLIERS   Per-symbol overrides: JSON object or SYM=1.005,SYM2=1.002
+  SYMBOL_MULTIPLIERS   Per-symbol overrides as JSON, e.g. {"CEYREK":1.005}
   ANLIK_URL            Override upstream Anlik JSON endpoint`;
 
 async function main() {

@@ -57,12 +57,6 @@ test('parseIstanbulTimestamp resolves TRT time-only, midnight rollover, and expl
     '2026-12-12T17:54:41.000Z',
   );
 
-  // Explicit YYYY-MM-DD HH:MM:SS
-  assert.equal(
-    new Date(parseIstanbulTimestamp('2026-12-12 20:54:41', nowAfterMidnight)).toISOString(),
-    '2026-12-12T17:54:41.000Z',
-  );
-
   // Reject invalid dates/times
   for (const bad of ['31-02-2026 10:00:00', '25:00:00', '12:60:00', '', 'not-a-time', null]) {
     assert.equal(parseIstanbulTimestamp(bad, nowAfterMidnight), null);

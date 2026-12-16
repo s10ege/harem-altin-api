@@ -21,7 +21,7 @@ export function createStore(dbPath = ':memory:') {
   db.exec(`
     CREATE TABLE IF NOT EXISTS ticks (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      symbol TEXT NOT NULL,
+      symbol TEXT NOT NULL COLLATE NOCASE,
       source TEXT NOT NULL,
       buy REAL NOT NULL,
       sell REAL NOT NULL,
@@ -124,7 +124,7 @@ export function createStore(dbPath = ':memory:') {
       params.push(toMs);
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    params.push(limit);
+    params.push(limit + 1);
 
     const rows = db.prepare(`
       SELECT
@@ -132,11 +132,12 @@ export function createStore(dbPath = ':memory:') {
         raw_json, provider_ts, provider_ts_raw, ingested_at
       FROM ticks
       ${where}
-      ORDER BY ingested_at_ms ASC, id ASC
+      ORDER BY ingested_at_ms DESC, id DESC
       LIMIT ?
     `).all(...params);
 
-    return rows.map(row => ({
+    const truncated = rows.length > limit;
+    const ticks = rows.slice(0, limit).reverse().map(row => ({
       id: row.id,
       symbol: row.symbol,
       source: row.source,
@@ -150,6 +151,7 @@ export function createStore(dbPath = ':memory:') {
       providerTimestampRaw: row.provider_ts_raw,
       ingestedAt: row.ingested_at,
     }));
+    return { ticks, truncated };
   }
 
   function close() {

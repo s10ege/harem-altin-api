@@ -6,7 +6,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DOT_NUMBER_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
 const TIME_ONLY_RE = /^(\d{2}):(\d{2}):(\d{2})$/;
 const DMY_TIME_RE = /^(\d{2})-(\d{2})-(\d{4}) (\d{2}):(\d{2}):(\d{2})$/;
-const YMD_TIME_RE = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/;
 
 export function parseDotNumber(value) {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -56,12 +55,6 @@ export function parseIstanbulTimestamp(value, nowMs = Date.now()) {
   const dmy = DMY_TIME_RE.exec(trimmed);
   if (dmy) {
     const [, day, month, year, h, m, s] = dmy.map(Number);
-    return toIstanbulUtcMs(year, month, day, h, m, s);
-  }
-
-  const ymd = YMD_TIME_RE.exec(trimmed);
-  if (ymd) {
-    const [, year, month, day, h, m, s] = ymd.map(Number);
     return toIstanbulUtcMs(year, month, day, h, m, s);
   }
 
