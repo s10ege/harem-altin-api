@@ -1,402 +1,140 @@
 # Harem Altin Live API
 
-**Your own real-time Kapalıçarşı gold and currency price API, self-hosted in minutes. Free.**
-
 [English](#english) · [Türkçe](#türkçe)
-
----
 
 ## English
 
-Harem Gold-Price API is a small Node.js service that streams live Harem Altın gold and FX prices into your own apps. One collector tracks the market for you; your apps read clean JSON over REST or get pushed updates over WebSocket. Run it on a VPS, a home server, a mini PC or a laptop. No browser, no account, no subscription.
+**Your own live Kapalıçarşı gold and currency API. Self-host anywhere, free.**
 
-- **Live prices** for gram gold, has altın, çeyrek, yarım, tam, ata, gremse, 14 and 22 ayar, ons, silver and major currencies against TRY.
-- **REST and WebSocket**: poll `GET /prices`, or subscribe to `/stream` and get a full snapshot on every change.
-- **Your own pricing**: apply a global multiplier for calibration or markup, with per-symbol overrides for coins.
-- **Honest freshness**: every quote carries the provider timestamp, its age and a `stale` flag; if the upstream feed drops, you keep the last known prices, clearly marked.
-- **Lightweight**: one process, one dependency (`ws`), about 50-80 MB of RAM. Needs only Node.js or Docker.
-- **Private by default**: binds to `127.0.0.1`, with an optional API key for everything.
+Run on a VPS, home server or laptop with Docker or Node.js 22+. Prices come from the public [anlikaltinfiyatlari.com](https://anlikaltinfiyatlari.com) feed of Harem Altın prices.
 
-### How it works
-
-```
-anlikaltinfiyatlari.com feed ──► collector
-   (public Harem prices)            │
-                                    ├──► REST   /prices, /health
-                                    └──► WS     /stream ──► your apps
-```
-
-A single collector polls the public price feed of [anlikaltinfiyatlari.com](https://anlikaltinfiyatlari.com), which republishes Harem Altın's Kapalıçarşı prices, every 3 seconds (never faster than once per second, matching the feed's own cache). It parses each quote, applies your multipliers and pushes the new snapshot to every connected WebSocket client. Your apps talk only to your own API, so one polite poller serves any number of clients. On upstream errors the collector backs off exponentially and keeps serving the last snapshot.
+- Gold, silver and major currencies, served as clean JSON.
+- REST queries and full-snapshot WebSocket updates.
+- Global and per-symbol multipliers for your own pricing.
+- Provider timestamps and `stale` flags; last prices survive upstream outages.
+- One lightweight collector, no browser, account or subscription.
 
 ### Quickstart
 
-You need [Node.js](https://nodejs.org) 22 or newer.
+Clone the repo, then use Docker with the Compose plugin:
 
 ```sh
-git clone https://github.com/s10ege/harem-altin-api.git harem-gold-api
-cd harem-gold-api
+git clone https://github.com/s10ege/harem-altin-api.git
+cd harem-altin-api
+cp .env.example .env # set API_KEY in .env
+docker compose up -d
+```
+
+Or, from the cloned directory with Node.js 22+:
+
+```sh
 npm ci --omit=dev
 node server.js
 ```
 
-In another terminal:
-
-```sh
-curl -s http://127.0.0.1:8787/prices/GRAM
-```
-
-```json
-{
-  "source": "anlik",
-  "upstreamSource": "HA",
-  "fetchedAt": "2026-12-16T22:24:08.581Z",
-  "fetchAgeMs": 2674,
-  "stale": false,
-  "staleAfterMs": 60000,
-  "upstreamOk": true,
-  "lastError": null,
-  "price": {
-    "symbol": "GRAM",
-    "buy": 6055.04,
-    "sell": 6147.23,
-    "rawBuy": 6055.04,
-    "rawSell": 6147.23,
-    "multiplier": 1,
-    "percent": -0.74,
-    "raw": { "alis": "6055.04", "satis": "6147.23", "zaman": "01:24:06", "percent": "-0.74" },
-    "providerTimestamp": "2026-12-16T22:24:06.000Z",
-    "providerTimestampRaw": "01:24:06",
-    "ageMs": 5255,
-    "stale": false
-  }
-}
-```
-
-The first snapshot arrives a few seconds after start; until then price endpoints return `503`. Prices are kept only in memory, so a restart starts from a fresh fetch: the first fetch after a restart repopulates them. Run `node server.js --help` for all options.
-
 ### Configuration
 
-Settings come from environment variables, an optional JSON file, or both; environment variables win. To use a file, copy `config.example.json` to `config.json` (gitignored) and start with `node server.js --config config.json` or `CONFIG_PATH=config.json`.
+Environment variables override JSON settings. For a file, use `node server.js --config config.json`; see [config.example.json](config.example.json).
 
-| Env var | JSON key | Default | Description |
+| Environment | JSON key | Default | Purpose |
 | --- | --- | --- | --- |
-| `CONFIG_PATH` | - | unset | Path to a JSON config file (same as `--config <path>`) |
-| `HOST` | `host` | `127.0.0.1` | Bind address, e.g. your Tailscale IP |
-| `PORT` | `port` | `8787` | Listen port |
-| `POLL_INTERVAL_MS` | `pollIntervalMs` | `3000` | Upstream poll interval in ms, minimum `1000` |
-| `API_KEY` | `apiKey` | empty | Shared secret; when set, every endpoint requires it |
-| `PRICE_MULTIPLIER` | `multiplier` | `1.0` | Default factor (`> 0`) applied to `buy` and `sell` |
-| `SYMBOL_MULTIPLIERS` | `symbolMultipliers` | `{}` | Per-symbol factors as a JSON object, e.g. `{"CEYREK":1.008}` |
+| `CONFIG_PATH` | - | unset | JSON config path |
+| `HOST` | `host` | `127.0.0.1` | Node bind address |
+| `PORT` | `port` | `8787` | Node listen port |
+| `POLL_INTERVAL_MS` | `pollIntervalMs` | `3000` | Poll interval, minimum `1000` ms |
+| `API_KEY` | `apiKey` | empty | Protect every endpoint |
+| `PRICE_MULTIPLIER` | `multiplier` | `1` | Global buy/sell factor, greater than zero |
+| `SYMBOL_MULTIPLIERS` | `symbolMultipliers` | `{}` | Overrides, e.g. `{"CEYREK":1.008}` |
+| `BIND_ADDRESS` / `BIND_PORT` | - | `127.0.0.1` / `8787` | Docker host address/port instead of `HOST`/`PORT` |
 
-Generate a strong API key with:
+### API
 
-```sh
-node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))'
-```
+| Endpoint | Response |
+| --- | --- |
+| `GET /prices` | Snapshot with `prices` keyed by symbol |
+| `GET /prices/:symbol` | One quote in `price`; case-insensitive, unknown symbol `404` |
+| `GET /health` | `200` after first snapshot, `503` before it |
+| `WS /stream` | Full `{ "type": "snapshot", ... }` on connection and collector updates |
 
-### API reference
-
-All responses are JSON with `Cache-Control: no-store`. Prices are numbers; the untouched upstream strings stay in `raw`.
-
-**Authentication.** When `API_KEY` is set, REST requests (including `/health`) need `Authorization: Bearer <key>`, and WebSocket connections send the same header or, for clients that cannot set headers (such as browsers), `?token=<key>`. Missing or wrong keys get `401`.
-
-#### `GET /prices`
-
-The latest snapshot of every instrument. `prices` is an object keyed by symbol; each entry has the fields shown in the quickstart example. Top-level fields: `source`, `upstreamSource`, `fetchedAt`, `fetchAgeMs`, `stale`, `staleAfterMs`, `staleCount`, `upstreamOk`, `lastError`, `count`.
-
-A quote is `stale` when its provider timestamp is more than 60 seconds old. The snapshot is `stale` when the upstream is failing, the last fetch is older than 60 seconds, or every quote is stale. Returns `503` only before the first snapshot; after that, upstream failures keep the last snapshot with `stale: true`, `upstreamOk: false` and `lastError`.
-
-Symbols include `GRAM`, `HAS`, `AYAR14`, `AYAR22`, `CEYREK`, `CEYREK_ESKI`, `YARIM`, `YARIM_ESKI`, `TEK`, `TEK_ESKI`, `ATA`, `ATA_ESKI`, `ATA5`, `ATA5_ESKI`, `GREMSE`, `GREMSE_ESKI`, `ONS`, `USDKG`, `EURKG`, `XAUXAG`, `GUMUSTRY`, `GUMUSUSD`, `XAGUSD`, `USDTRY`, `EURTRY`, `GBPTRY`, `CHFTRY` and other `xxxTRY` pairs. The exact list follows the upstream feed; read it from `/prices`.
+When `API_KEY` is set, send `Authorization: Bearer <key>` (including for health), or `?token=<key>` for WebSocket.
 
 ```sh
-curl -s -H "Authorization: Bearer $API_KEY" http://127.0.0.1:8787/prices
+curl -H "Authorization: Bearer $API_KEY" http://127.0.0.1:8787/prices/GRAM
 ```
 
-#### `GET /prices/:symbol`
+WebSocket: `ws://127.0.0.1:8787/stream?token=<key>`; use `wss://` behind HTTPS and reconnect with backoff.
 
-One instrument (case-insensitive), wrapped with the snapshot's freshness fields as in the quickstart example. The top-level `stale` is true when either the quote or the feed is stale. Unknown symbols return `404`.
+Price endpoints return `503` until the first fetch. Prices live in memory; upstream failures retain the last snapshot marked stale. Check `stale` before displaying prices.
 
-#### `GET /health`
+### Deploy
 
-`200` with `{ "ok": true, "hasSnapshot": true, "upstreamOk": ..., "stale": ..., ... }` once the first snapshot is loaded, `503` before that. When `API_KEY` is set, health checks must send the key too.
+For systemd, use [deploy/harem-gold-api.service](deploy/harem-gold-api.service) with root, or [deploy/harem-gold-api.user.service](deploy/harem-gold-api.user.service) without root; their comments contain setup steps.
+For the user service to survive logout and start at boot, run `sudo loginctl enable-linger "$USER"` once.
+Keep access on a private network such as Tailscale, or use an HTTPS reverse proxy with `API_KEY` set. Keep keys server-side in public web apps.
 
-#### `WS /stream`
+### Multiplier
 
-Sends `{ "type": "snapshot", ... }` right after connecting and again on every collector update, including when the feed turns stale or recovers. The rest of the frame has the same shape as `GET /prices`, so each frame is a complete replacement: no deltas to merge.
-
-```js
-// Node.js (npm i ws); in a browser use the built-in WebSocket with ?token=
-import WebSocket from 'ws';
-
-const ws = new WebSocket('ws://127.0.0.1:8787/stream', {
-  headers: { Authorization: `Bearer ${process.env.API_KEY}` },
-});
-ws.on('message', data => {
-  const snapshot = JSON.parse(data);
-  const gram = snapshot.prices.GRAM;
-  console.log(`GRAM buy ${gram.buy} sell ${gram.sell}${snapshot.stale ? ' (stale)' : ''}`);
-});
-```
-
-```js
-// Browser
-const ws = new WebSocket(`wss://gold.example.com/stream?token=${encodeURIComponent(API_KEY)}`);
-ws.onmessage = event => render(JSON.parse(event.data).prices);
-```
-
-Reconnect with a short backoff when the connection drops.
-
-### Price multiplier
-
-The multiplier lets your API return the prices you actually quote. Use it to calibrate against your reference shop, or to add a margin.
-
-- `PRICE_MULTIPLIER` scales `buy` and `sell` of every symbol. `1.004724` turns `6350` into `6380`.
-- `SYMBOL_MULTIPLIERS` overrides individual symbols, since coins often carry a different premium than bars, e.g. `{"CEYREK":1.008,"YARIM":1.006,"ATA":1.005}`.
-
-Every quote keeps the adjusted values (`buy`, `sell`), the original values (`rawBuy`, `rawSell`, `raw`) and the `multiplier` used, so you can compare and retune at any time. Changing multipliers needs a restart.
-
-### Deploy anywhere
-
-Any machine that runs Docker, or any Linux machine with Node.js 22+, works: a cloud VPS, a home server, a NAS, a Raspberry Pi-class mini PC. Use Docker for a one-command setup, or one of the two systemd units in `deploy/`.
-
-#### Docker
-
-With [Docker](https://docs.docker.com/engine/install/) and its Compose plugin installed:
-
-```sh
-git clone https://github.com/s10ege/harem-altin-api.git harem-gold-api
-cd harem-gold-api
-cp .env.example .env
-nano .env   # set API_KEY, optional multipliers
-docker compose up -d
-curl -s -H "Authorization: Bearer <your key>" http://127.0.0.1:8787/prices/GRAM
-```
-
-The container runs as a non-root user and restarts automatically. It is published on `127.0.0.1:8787` only; set `BIND_ADDRESS` in `.env` to your Tailscale or WireGuard address to reach it from your other devices, or `BIND_PORT` to use another port. Under Docker, `BIND_ADDRESS` and `BIND_PORT` replace `HOST` and `PORT`. Logs: `docker compose logs -f`. To update: `git pull && docker compose up -d --build`.
-
-#### System-wide unit (with root)
-
-`deploy/harem-gold-api.service` runs as a dedicated `harem-api` user with a hardened sandbox, using `/usr/bin/node` (install Node system-wide from your distribution or NodeSource; a Node under a home directory is not visible to it). Settings come from `/etc/harem-gold-api/env`.
-
-```sh
-sudo git clone https://github.com/s10ege/harem-altin-api.git /opt/harem-altin-api-REA
-cd /opt/harem-altin-api-REA && sudo npm ci --omit=dev
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin harem-api
-sudo mkdir -p /etc/harem-gold-api
-sudo install -m 600 /dev/null /etc/harem-gold-api/env
-sudoedit /etc/harem-gold-api/env   # HOST=..., PORT=8787, API_KEY=..., optional multipliers
-sudo cp deploy/harem-gold-api.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now harem-gold-api
-sudo systemctl status harem-gold-api
-```
-
-To use a JSON config instead of the env file, follow the comment in the unit.
-
-#### User unit (no root needed to run)
-
-`deploy/harem-gold-api.user.service` runs under your own account from `~/apps/harem-gold-api`, with settings in `~/.config/harem-gold-api/env`. It suits Node installed with a version manager such as mise, nvm or fnm.
-
-```sh
-git clone https://github.com/s10ege/harem-altin-api.git ~/apps/harem-gold-api
-( cd ~/apps/harem-gold-api && npm ci --omit=dev )
-
-mkdir -p -m 700 ~/.config/harem-gold-api
-( umask 077 && cat > ~/.config/harem-gold-api/env <<EOF
-HOST=127.0.0.1
-PORT=8787
-API_KEY=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')
-EOF
-)
-
-mkdir -p ~/.config/systemd/user
-cp ~/apps/harem-gold-api/deploy/harem-gold-api.user.service ~/.config/systemd/user/harem-gold-api.service
-# Set ExecStart's node path to the output of `which node` (or `mise which node`)
-systemctl --user daemon-reload
-
-# Keep it running after you log out and start it at boot (needs sudo once)
-sudo loginctl enable-linger "$USER"
-
-systemctl --user enable --now harem-gold-api
-systemctl --user status harem-gold-api
-```
-
-Logs: `journalctl --user -u harem-gold-api -f`.
-
-#### Exposure and security
-
-- **Best: keep it private.** Bind `HOST` to `127.0.0.1` for apps on the same machine, or to the machine's [Tailscale](https://tailscale.com) or WireGuard address so only your own devices reach it. Never bind `0.0.0.0` on a public interface.
-- **Public access:** keep the service on `127.0.0.1`, set `API_KEY`, and put a TLS reverse proxy in front. With [Caddy](https://caddyserver.com), which fetches certificates automatically:
-
-  ```
-  gold.example.com {
-      reverse_proxy 127.0.0.1:8787
-  }
-  ```
-
-  nginx works the same way; forward the `Upgrade` and `Connection` headers so `/stream` works:
-
-  ```nginx
-  location / {
-      proxy_pass http://127.0.0.1:8787;
-      proxy_http_version 1.1;
-      proxy_set_header Upgrade $http_upgrade;
-      proxy_set_header Connection "upgrade";
-  }
-  ```
-
-- Keep the env or config file readable only by the service user (mode `600`), since it holds the API key.
-
-#### Updating
-
-```sh
-cd /opt/harem-altin-api-REA && sudo git pull && sudo npm ci --omit=dev && sudo systemctl restart harem-gold-api
-# user unit:
-cd ~/apps/harem-gold-api && git pull && npm ci --omit=dev && systemctl --user restart harem-gold-api
-```
-
-### Use it in your app
-
-Read prices from your own server, not from the upstream feed:
-
-- **Dashboards, bots, scripts:** poll `GET /prices` every few seconds, or `GET /prices/GRAM` for a single value.
-- **Live UIs:** open `/stream` once and re-render on each frame; each frame is the complete snapshot.
-- Show a "prices may be delayed" hint whenever `stale` is true, and keep the API key on your backend for public web apps (proxy the calls through it).
-
-#### Prompt for coding agents
-
-Paste this into Claude Code, Codex, Gemini or any coding agent working in your app's repository, and fill in the first two lines:
-
-```text
-My app needs live Turkish gold and FX prices from my self-hosted Harem Gold-Price API.
-Base URL: <https://gold.example.com or http://100.x.y.z:8787>
-API key: read it from the environment variable HAREM_API_KEY; never hard-code or log it.
-
-API contract:
-- REST: send "Authorization: Bearer <key>". GET /prices returns
-  { stale, upstreamOk, fetchedAt, prices: { <SYMBOL>: { symbol, buy, sell, percent,
-  providerTimestamp, stale, ... } } }. GET /prices/<SYMBOL> returns { stale, price: {...} }.
-  Symbols include GRAM, HAS, CEYREK, YARIM, TEK, ATA, AYAR22, ONS, USDTRY, EURTRY.
-  503 means no data yet; retry shortly.
-- Live: WebSocket <base>/stream (wss:// for https), auth via the same header or ?token=<key>.
-  Every message is { type: "snapshot", ...same shape as GET /prices } and replaces the
-  previous state completely. Reconnect with backoff on close.
-- Prices are numbers, mostly in TRY; ounce and per-kg symbols (ONS, XAGUSD, GUMUSUSD,
-  USDKG, EURKG) are in USD or EUR. Show a "delayed" indicator when
-  stale is true.
-
-Task: add a small, typed price client module following this repo's conventions, wire it
-into <the screen/feature>, keep the key server-side if this is a browser app, and add tests
-that mock the API responses above.
-```
-
-### Development
-
-```sh
-npm ci
-npm test
-```
-
-Tests run offline against local servers. The code is small and dependency-light:
-
-- `src/sources/anlik.js` - upstream feed client and parser (decimal parsing, Europe/Istanbul timestamps). New sources implement the same `{ name, fetchSnapshot(signal) }` contract.
-- `src/collector.js` - single-flight polling loop with backoff and freshness tracking.
-- `src/multiplier.js` - multiplier validation and math.
-- `src/app.js`, `server.js` - HTTP and WebSocket server and entrypoint.
-
-### Fair use
-
-The collector reads publicly published prices with one request every few seconds, honoring the feed's 1-second cache, backing off on errors and never sending parallel requests. Please keep that politeness: run one collector and let your apps share it rather than pointing each app at the upstream feed.
+`PRICE_MULTIPLIER` scales buy/sell; `SYMBOL_MULTIPLIERS` overrides it per symbol.
+Quotes keep `rawBuy`, `rawSell`, `raw` and the applied `multiplier`. Restart after changing settings.
 
 ### License
 
 [MIT](LICENSE): free to use, modify and run, including commercially.
 
----
-
 ## Türkçe
 
-**Kendi sunucunuzda çalışan, gerçek zamanlı Kapalıçarşı altın ve döviz fiyat API'niz. Dakikalar içinde kurulur, ücretsizdir.**
+**Kendi canlı Kapalıçarşı altın ve döviz API'niz. Her yerde barındırın, ücretsiz.**
 
-Harem Gold-Price API, Harem Altın'ın canlı altın ve döviz fiyatlarını kendi uygulamalarınıza taşıyan küçük bir Node.js servisidir. Tek bir toplayıcı piyasayı sizin yerinize takip eder; uygulamalarınız REST üzerinden temiz JSON okur ya da WebSocket ile anlık güncelleme alır. VPS'te, evdeki sunucuda, mini PC'de veya dizüstünüzde çalıştırabilirsiniz. Tarayıcı, hesap veya abonelik gerekmez.
+Docker veya Node.js 22+ ile VPS, ev sunucusu ya da dizüstünde çalışır. Harem Altın fiyatlarını yayımlayan [anlikaltinfiyatlari.com](https://anlikaltinfiyatlari.com) akışını kullanır.
 
-- **Canlı fiyatlar:** gram altın, has altın, çeyrek, yarım, tam, ata, gremse, 14 ve 22 ayar, ons, gümüş ve TL karşısında başlıca dövizler.
-- **REST ve WebSocket:** `GET /prices` ile sorgulayın ya da `/stream`'e bağlanıp her değişimde tam fiyat listesini alın.
-- **Kendi fiyatlandırmanız:** kalibrasyon veya kâr marjı için genel bir çarpan, sikkeler için sembol bazında ayrı çarpanlar.
-- **Şeffaf güncellik:** her fiyat, kaynak zaman damgasını, yaşını ve `stale` (bayat) bayrağını taşır; kaynak kesilirse son bilinen fiyatlar açıkça işaretlenerek sunulmaya devam eder.
-- **Hafif:** tek süreç, tek bağımlılık (`ws`), yaklaşık 50-80 MB RAM. Yalnızca Node.js veya Docker gerekir.
-- **Varsayılan olarak gizli:** `127.0.0.1` adresinde dinler; isteğe bağlı API anahtarı tüm uç noktaları korur.
-
-### Nasıl çalışır
-
-Tek bir toplayıcı, Harem Altın'ın Kapalıçarşı fiyatlarını yayınlayan [anlikaltinfiyatlari.com](https://anlikaltinfiyatlari.com) sitesinin herkese açık fiyat akışını 3 saniyede bir okur (kaynağın kendi önbelleğine uygun olarak hiçbir zaman saniyede birden sık değil). Fiyatları ayrıştırır, çarpanlarınızı uygular ve yeni listeyi bağlı tüm WebSocket istemcilerine iletir. Uygulamalarınız yalnızca kendi API'nizle konuşur; böylece tek bir nazik toplayıcı istediğiniz kadar istemciye hizmet verir. Kaynak hata verirse toplayıcı bekleme süresini artırarak yeniden dener ve son fiyatları sunmaya devam eder.
+- Altın, gümüş ve başlıca dövizler, temiz JSON olarak.
+- REST sorguları ve tam liste gönderen WebSocket güncellemeleri.
+- Kendi fiyatlarınız için genel ve sembol bazında çarpanlar.
+- Kaynak zaman damgası ve `stale` bayrağı; kesintide son fiyatlar korunur.
+- Tek hafif toplayıcı; tarayıcı, hesap veya abonelik gerekmez.
 
 ### Hızlı başlangıç
 
-[Node.js](https://nodejs.org) 22 veya üzeri gerekir.
+Docker ve Compose eklentisiyle:
 
 ```sh
-git clone https://github.com/s10ege/harem-altin-api.git harem-gold-api
-cd harem-gold-api
+git clone https://github.com/s10ege/harem-altin-api.git
+cd harem-altin-api
+cp .env.example .env # .env içinde API_KEY ayarlayın
+docker compose up -d
+```
+
+Ya da klonlanan dizinde Node.js 22+ ile:
+
+```sh
 npm ci --omit=dev
 node server.js
 ```
 
-Başka bir terminalde:
+### Ayarlar ve API
+
+Tüm ayarlar ve varsayılanlar [Configuration](#configuration) tablosundadır. Ortam değişkenleri JSON ayarlarından önceliklidir; dosya için `node server.js --config config.json` kullanın.
+Docker'da dış adres ve port `BIND_ADDRESS` / `BIND_PORT` ile ayarlanır; varsayılan `127.0.0.1:8787`.
+
+[API tablosu](#api): `/prices` tüm fiyatları, `/prices/:symbol` tek fiyatı, `/health` durumu sunar; `/stream` WebSocket üzerinden tam liste gönderir.
+`API_KEY` ayarlıysa tüm uç noktalar `Authorization: Bearer <anahtar>` ister; WebSocket için `?token=<anahtar>` da kullanılabilir.
 
 ```sh
-curl -s http://127.0.0.1:8787/prices/GRAM
+curl -H "Authorization: Bearer $API_KEY" http://127.0.0.1:8787/prices/GRAM
 ```
 
-İlk fiyatlar başlatmadan birkaç saniye sonra gelir; o zamana kadar fiyat uç noktaları `503` döner. Fiyatlar yalnızca bellekte tutulur; yeniden başlatma taze bir sorguyla başlar ve yeniden başlatmadan sonraki ilk sorgu fiyatları yeniden doldurur. Tüm seçenekler için `node server.js --help`.
+WebSocket: `ws://127.0.0.1:8787/stream?token=<anahtar>`; HTTPS arkasında `wss://` kullanın, bağlantı kesilirse bekleyerek yeniden bağlanın.
+İlk fiyatlar gelene kadar fiyat sorguları ve sağlık kontrolü `503` döner. Fiyatlar bellektedir; kaynak kesilirse son liste `stale` olarak sunulur. Gösterirken bu bayrağı kontrol edin.
 
-### Ayarlar
+### Dağıtım
 
-Ayarlar ortam değişkenlerinden, isteğe bağlı bir JSON dosyasından veya ikisinden birden okunur; ortam değişkenleri önceliklidir. Tüm değişkenler ve varsayılanlar için [Configuration](#configuration) tablosuna bakın. En önemlileri:
+Root ile [sistem birimini](deploy/harem-gold-api.service), root olmadan [kullanıcı birimini](deploy/harem-gold-api.user.service) kullanın; kurulum adımları dosyaların yorumlarındadır.
+Kullanıcı servisinin oturum kapandıktan sonra ve açılışta çalışması için bir kez `sudo loginctl enable-linger "$USER"` çalıştırın.
+Tailscale gibi özel bir ağ kullanın veya `API_KEY` ayarlayıp HTTPS ters vekil arkasında sunun. Herkese açık web uygulamalarında anahtarı sunucu tarafında tutun.
 
-- `HOST`, `PORT`: dinlenecek adres ve port (varsayılan `127.0.0.1:8787`).
-- `API_KEY`: ayarlanırsa REST istekleri (`/health` dahil) `Authorization: Bearer <anahtar>` başlığı ister; WebSocket aynı başlığı veya `?token=<anahtar>` parametresini kabul eder.
-- `PRICE_MULTIPLIER`: tüm alış ve satış fiyatlarına uygulanan çarpan (ör. `1.004724`, `6350`'yi `6380` yapar).
-- `SYMBOL_MULTIPLIERS`: sembol bazında çarpanlar, ör. `{"CEYREK":1.008,"ATA":1.005}`. Ayarlanmış değerler (`buy`, `sell`) ile orijinal değerler (`rawBuy`, `rawSell`, `raw`) her zaman birlikte döner.
+### Çarpan ve lisans
 
-### API
+`PRICE_MULTIPLIER` alış/satışı çarpar; `SYMBOL_MULTIPLIERS` sembol bazında bu değeri değiştirir.
+`rawBuy`, `rawSell`, `raw` ve uygulanan `multiplier` korunur. Ayar değişikliğinden sonra yeniden başlatın.
 
-- `GET /prices`: tüm enstrümanların son fiyatları; `prices` nesnesi sembole göre anahtarlanır.
-- `GET /prices/:sembol`: tek enstrüman (büyük/küçük harf duyarsız).
-- `GET /health`: ilk fiyatlar yüklendiyse `200`, öncesinde `503`.
-- `WS /stream`: bağlanır bağlanmaz ve her güncellemede `{ "type": "snapshot", ... }` mesajı gönderir; her mesaj tam listedir.
-
-Ayrıntılı alanlar ve JavaScript örnekleri için [API reference](#api-reference) bölümüne bakın.
-
-### Her yerde çalıştırın
-
-Docker çalıştıran her makine veya Node.js 22+ olan her Linux makine uygundur: bulut VPS, ev sunucusu, NAS, mini PC.
-
-**Docker ile tek komutta kurulum:** [Docker](https://docs.docker.com/engine/install/) ve Compose eklentisi kurulu olmalıdır.
-
-```sh
-git clone https://github.com/s10ege/harem-altin-api.git harem-gold-api
-cd harem-gold-api
-cp .env.example .env
-nano .env   # API_KEY ve isteğe bağlı çarpanları ayarlayın
-docker compose up -d
-```
-
-Konteyner root olmayan bir kullanıcıyla çalışır, kendiliğinden yeniden başlar ve yalnızca `127.0.0.1:8787` adresinde yayınlanır. Diğer cihazlarınızdan erişmek için `.env` içindeki `BIND_ADDRESS` değerini Tailscale veya WireGuard adresiniz yapın; başka bir port için `BIND_PORT` kullanın. Docker altında `HOST` ve `PORT` yerine `BIND_ADDRESS` ve `BIND_PORT` kullanılır. Güncellemek için: `git pull && docker compose up -d --build`.
-
-Docker kullanmıyorsanız `deploy/` klasöründe iki systemd birimi vardır:
-
-- **Sistem birimi (root ile):** `deploy/harem-gold-api.service`, ayrı bir `harem-api` kullanıcısıyla, `/usr/bin/node` kullanarak ve ayarları `/etc/harem-gold-api/env` dosyasından okuyarak çalışır.
-- **Kullanıcı birimi (çalıştırmak için root gerekmez):** `deploy/harem-gold-api.user.service`, kendi hesabınızla `~/apps/harem-gold-api` dizininden çalışır ve ayarları `~/.config/harem-gold-api/env` dosyasından okur. `ExecStart` satırındaki node yolunu `which node` çıktısıyla değiştirin. Oturumu kapattıktan sonra da çalışması ve açılışta başlaması için bir kez `sudo loginctl enable-linger "$USER"` çalıştırın.
-
-Adım adım komutlar [Deploy anywhere](#deploy-anywhere) bölümündedir.
-
-**Güvenlik:** En iyisi servisi gizli tutmaktır: `HOST` değerini `127.0.0.1` ya da makinenin Tailscale veya WireGuard adresi yapın; herkese açık bir arayüzde asla `0.0.0.0` kullanmayın. İnternetten erişim gerekiyorsa servisi `127.0.0.1`'de bırakın, `API_KEY` ayarlayın ve önüne TLS sağlayan bir ters vekil sunucu (Caddy veya nginx) koyun.
-
-### Uygulamanıza bağlayın
-
-Fiyatları kaynaktan değil, kendi sunucunuzdan okuyun: basit kullanımlar için `GET /prices` sorgulayın, canlı ekranlar için `/stream`'e bağlanın. `stale` true olduğunda "fiyatlar gecikmeli olabilir" uyarısı gösterin ve herkese açık web uygulamalarında API anahtarını sunucu tarafında tutun. Kodlama ajanınıza (Claude Code, Codex, Gemini) yapıştırabileceğiniz hazır komut için [Prompt for coding agents](#prompt-for-coding-agents) bölümüne bakın.
-
-### Lisans
-
-[MIT](LICENSE): ticari kullanım dahil, ücretsiz olarak kullanabilir, değiştirebilir ve çalıştırabilirsiniz.
+[MIT](LICENSE): ticari kullanım dahil ücretsiz kullanım, değiştirme ve çalıştırma.
