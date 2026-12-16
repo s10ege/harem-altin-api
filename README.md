@@ -24,12 +24,10 @@ Copy `config.example.json` to `config.json` (gitignored) and pass `--config conf
 | `HOST` | `host` | `127.0.0.1` | Bind address; set to loopback or your Tailscale IP on `home-vps` |
 | `PORT` | `port` | `8787` | Listen port (`0` selects an ephemeral port) |
 | `POLL_INTERVAL_MS` | `pollIntervalMs` | `3000` | Upstream poll interval in ms (minimum `1000` to respect the feed's 1s cache) |
-| `STALE_AFTER_MS` | `staleAfterMs` | `60000` | Quote and feed staleness threshold in ms (minimum `1000`) |
 | `DB_PATH` | `dbPath` | `./data/prices.sqlite` | SQLite database file path (parent directory is created automatically) |
 | `API_KEY` | `apiKey` | `""` | Optional shared secret; when set, REST requires `Authorization: Bearer <key>`, and WS `/stream` also accepts `?token=<key>` (for clients that cannot set headers) |
 | `PRICE_MULTIPLIER` | `multiplier` | `1.0` | Default multiplicative factor (`> 0`) applied to both `buy` and `sell` |
 | `SYMBOL_MULTIPLIERS` | `symbolMultipliers` | `{}` | Optional per-symbol overrides (`> 0`), as a JSON object, e.g. `{"CEYREK":1.008,"GRAM":1.004}` |
-| `ANLIK_URL` | `anlikUrl` | `https://anlikaltinfiyatlari.com/js/fetch/kapalicarsi.php` | Upstream JSON endpoint |
 
 ### Calibration multiplier (bars vs coins)
 
@@ -39,7 +37,7 @@ Every response and history row always retains both the adjusted values (`buy`, `
 
 ## Endpoints
 
-- `GET /prices` - Latest snapshot across all instruments, including per-symbol `buy`, `sell`, `rawBuy`, `rawSell`, `multiplier`, `percent`, lossless `raw`, `providerTimestamp` (resolved from Europe/Istanbul UTC+3), `providerTimestampRaw`, `ageMs`, and `stale`. Returns `503` only before the first upstream snapshot arrives; if upstream later fails, keeps serving the last-known snapshot with `stale: true`, `upstreamOk: false`, and `lastError`.
+- `GET /prices` - Latest snapshot across all instruments, including per-symbol `buy`, `sell`, `rawBuy`, `rawSell`, `multiplier`, `percent`, lossless `raw`, `providerTimestamp` (resolved from Europe/Istanbul UTC+3), `providerTimestampRaw`, `ageMs`, and `stale` (no update for more than 60 s). Returns `503` only before the first upstream snapshot arrives; if upstream later fails, keeps serving the last-known snapshot with `stale: true`, `upstreamOk: false`, and `lastError`.
 - `GET /prices/:symbol` - Single instrument view (case-insensitive symbol lookup) with top-level `stale` reflecting both symbol and feed freshness.
 - `GET /history?symbol=&from=&to=&limit=` - Reads accumulated ticks from the local SQLite database. `symbol` is optional (omit for all symbols) and case-insensitive. `from` and `to` accept `YYYY-MM-DD` (UTC day bounds) or ISO-8601 timestamps with timezone. `limit` defaults to `1000` (max `10000`). Returns the most recent `limit` ticks in the range, ordered oldest to newest, with `truncated: true` when older ticks in the range were left out (narrow `from`/`to` to reach them). Ticks are appended whenever a symbol's quote or provider timestamp changes. History accumulates continuously with no pruning: at the default 3s polling, expect roughly 150-200 MB/day (live feed changes ~20 symbols per poll even in quiet hours; only weekends are much quieter). A retention/pruning cap is possible future configuration.
 - `GET /health` - Lightweight liveness/readiness status (`200` once a snapshot is loaded, `503` before initial snapshot).
@@ -65,9 +63,11 @@ HOST=100.x.y.z PORT=8787 DB_PATH=/var/lib/harem-gold-api/prices.sqlite \
   node server.js
 ```
 
-Systemd unit (see `deploy/harem-gold-api.service`):
+Systemd unit (see `deploy/harem-gold-api.service`). The unit runs `/usr/bin/node`, which must be Node `>= 22.13` (for `node:sqlite`); a Node installed under a home directory (e.g. via mise) is not usable because the unit sets `ProtectHome=true`.
 
 ```sh
+sudo git clone https://github.com/s10ege/harem-altin-api-REA.git /opt/harem-altin-api-REA
+cd /opt/harem-altin-api-REA && sudo npm ci --omit=dev
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin harem-api
 sudo mkdir -p /etc/harem-gold-api /var/lib/harem-gold-api
 sudo cp config.example.json /etc/harem-gold-api/config.json

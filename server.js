@@ -12,12 +12,10 @@ Environment variables (override config file):
   HOST                 Bind address (default: 127.0.0.1)
   PORT                 Listen port (default: 8787)
   POLL_INTERVAL_MS     Upstream poll interval in ms, >= 1000 (default: 3000)
-  STALE_AFTER_MS       Quote staleness threshold in ms, >= 1000 (default: 60000)
   DB_PATH              SQLite database path (default: ./data/prices.sqlite)
   API_KEY              Optional shared secret for REST/WS auth
   PRICE_MULTIPLIER     Default multiplicative factor > 0 (default: 1.0)
-  SYMBOL_MULTIPLIERS   Per-symbol overrides as JSON, e.g. {"CEYREK":1.005}
-  ANLIK_URL            Override upstream Anlik JSON endpoint`;
+  SYMBOL_MULTIPLIERS   Per-symbol overrides as JSON, e.g. {"CEYREK":1.005}`;
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -41,7 +39,7 @@ async function main() {
     configPath: values.config ?? process.env.CONFIG_PATH,
   });
 
-  const source = createAnlikSource({ url: config.anlikUrl });
+  const source = createAnlikSource();
   const store = createStore(config.dbPath);
   const collector = createCollector({
     source,
@@ -49,7 +47,6 @@ async function main() {
     multiplier: config.multiplier,
     symbolMultipliers: config.symbolMultipliers,
     pollIntervalMs: config.pollIntervalMs,
-    staleAfterMs: config.staleAfterMs,
     onError: error => {
       console.error(`[collector] ${error?.message || 'Unknown error'}`);
     },

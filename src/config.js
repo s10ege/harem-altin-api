@@ -1,17 +1,14 @@
 import { readFile } from 'node:fs/promises';
-import { DEFAULT_ANLIK_URL } from './sources/anlik.js';
 import { validateMultiplier, normalizeSymbolMultipliers } from './multiplier.js';
 
 export const DEFAULTS = Object.freeze({
   host: '127.0.0.1',
   port: 8787,
   pollIntervalMs: 3000,
-  staleAfterMs: 60000,
   dbPath: './data/prices.sqlite',
   apiKey: '',
   multiplier: 1,
   symbolMultipliers: {},
-  anlikUrl: DEFAULT_ANLIK_URL,
 });
 
 function parseIntOption(value, label, { min, max = Number.MAX_SAFE_INTEGER }) {
@@ -37,16 +34,6 @@ export function parseSymbolMultipliersEnv(raw) {
 function envValue(env, name) {
   const value = env[name];
   return value === undefined || String(value).trim() === '' ? undefined : value;
-}
-
-function validateUrl(value, label) {
-  let parsed;
-  try { parsed = new URL(value); }
-  catch { throw new Error(`Invalid ${label}: must be a valid URL`); }
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    throw new Error(`Invalid ${label}: must use http or https`);
-  }
-  return parsed.toString();
 }
 
 export async function loadConfig({ env = process.env, configPath = env.CONFIG_PATH } = {}) {
@@ -79,12 +66,6 @@ export async function loadConfig({ env = process.env, configPath = env.CONFIG_PA
     { min: 1000 },
   );
 
-  const staleAfterMs = parseIntOption(
-    envValue(env, 'STALE_AFTER_MS') ?? fileConfig.staleAfterMs ?? DEFAULTS.staleAfterMs,
-    'staleAfterMs',
-    { min: 1000 },
-  );
-
   const dbPath = String(envValue(env, 'DB_PATH') ?? fileConfig.dbPath ?? DEFAULTS.dbPath).trim();
   if (!dbPath) throw new Error('Invalid dbPath: must not be empty');
 
@@ -99,20 +80,13 @@ export async function loadConfig({ env = process.env, configPath = env.CONFIG_PA
     ? parseSymbolMultipliersEnv(env.SYMBOL_MULTIPLIERS)
     : normalizeSymbolMultipliers(fileConfig.symbolMultipliers ?? DEFAULTS.symbolMultipliers);
 
-  const anlikUrl = validateUrl(
-    envValue(env, 'ANLIK_URL') ?? fileConfig.anlikUrl ?? DEFAULTS.anlikUrl,
-    'anlikUrl',
-  );
-
   return {
     host,
     port,
     pollIntervalMs,
-    staleAfterMs,
     dbPath,
     apiKey,
     multiplier,
     symbolMultipliers,
-    anlikUrl,
   };
 }
