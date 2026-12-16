@@ -18,6 +18,8 @@ export function createStore(dbPath = ':memory:') {
     db.exec('PRAGMA busy_timeout = 5000;');
   }
 
+  // COLLATE NOCASE only applies to newly created tables; existing databases keep
+  // a case-sensitive column, so symbols are also upper-cased on write and lookup.
   db.exec(`
     CREATE TABLE IF NOT EXISTS ticks (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
