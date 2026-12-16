@@ -1,4 +1,4 @@
-# Harem Altin Live API
+# Harem Altin API
 
 [English](#english) · [Türkçe](#türkçe)
 
@@ -68,8 +68,9 @@ Price endpoints return `503` until the first fetch. Prices live in memory; upstr
 
 ### Deploy
 
-For systemd, use [deploy/harem-gold-api.service](deploy/harem-gold-api.service) with root, or [deploy/harem-gold-api.user.service](deploy/harem-gold-api.user.service) without root; their comments contain setup steps.
-For the user service to survive logout and start at boot, run `sudo loginctl enable-linger "$USER"` once.
+- **systemd (with root):** [deploy/harem-gold-api.service](deploy/harem-gold-api.service) expects a `harem-api` system user/group, `/usr/bin/node` (Node.js 22+), a checkout with `npm ci --omit=dev` at `/opt/harem-altin-api-REA`, and a `0600` `/etc/harem-gold-api/env` file before copying the unit to `/etc/systemd/system/`, reloading systemd, and enabling `harem-gold-api`.
+- **systemd (without root):** [deploy/harem-gold-api.user.service](deploy/harem-gold-api.user.service) carries the setup steps in its comments. Run `sudo loginctl enable-linger "$USER"` once so it survives logout and starts at boot.
+
 Keep access on a private network such as Tailscale, or use an HTTPS reverse proxy with `API_KEY` set. Keep keys server-side in public web apps.
 
 ### Multiplier
@@ -128,8 +129,9 @@ WebSocket: `ws://127.0.0.1:8787/stream?token=<anahtar>`; HTTPS arkasında `wss:/
 
 ### Dağıtım
 
-Root ile [sistem birimini](deploy/harem-gold-api.service), root olmadan [kullanıcı birimini](deploy/harem-gold-api.user.service) kullanın; kurulum adımları dosyaların yorumlarındadır.
-Kullanıcı servisinin oturum kapandıktan sonra ve açılışta çalışması için bir kez `sudo loginctl enable-linger "$USER"` çalıştırın.
+- **systemd (root ile):** [deploy/harem-gold-api.service](deploy/harem-gold-api.service) birimi; `harem-api` sistem kullanıcısı/grubu, `/usr/bin/node` (Node.js 22+), `/opt/harem-altin-api-REA` dizininde `npm ci --omit=dev` kurulmuş kopya ve `0600` izinli `/etc/harem-gold-api/env` dosyası gerektirir; ardından birimi `/etc/systemd/system/` altına kopyalayıp systemd'yi yenileyin ve `harem-gold-api` servisini etkinleştirin.
+- **systemd (root olmadan):** [deploy/harem-gold-api.user.service](deploy/harem-gold-api.user.service) dosyasının yorumlarında kurulum adımları yer alır. Oturum kapandıktan sonra ve açılışta çalışması için bir kez `sudo loginctl enable-linger "$USER"` çalıştırın.
+
 Tailscale gibi özel bir ağ kullanın veya `API_KEY` ayarlayıp HTTPS ters vekil arkasında sunun. Herkese açık web uygulamalarında anahtarı sunucu tarafında tutun.
 
 ### Çarpan ve lisans
