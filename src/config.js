@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { validateMultiplier, normalizeSymbolMultipliers } from './multiplier.js';
+import { validateRepo } from './alert.js';
 
 export const DEFAULTS = Object.freeze({
   host: '127.0.0.1',
@@ -8,6 +9,8 @@ export const DEFAULTS = Object.freeze({
   apiKey: '',
   multiplier: 1,
   symbolMultipliers: {},
+  githubToken: '',
+  githubRepo: '',
 });
 
 function parseIntOption(value, label, { min, max = Number.MAX_SAFE_INTEGER }) {
@@ -76,6 +79,10 @@ export async function loadConfig({ env = process.env, configPath = env.CONFIG_PA
     ? parseSymbolMultipliersEnv(env.SYMBOL_MULTIPLIERS)
     : normalizeSymbolMultipliers(fileConfig.symbolMultipliers ?? DEFAULTS.symbolMultipliers);
 
+  const githubToken = String(envValue(env, 'GITHUB_TOKEN') ?? fileConfig.githubToken ?? DEFAULTS.githubToken).trim();
+  const githubRepo = String(envValue(env, 'GITHUB_REPO') ?? fileConfig.githubRepo ?? DEFAULTS.githubRepo).trim();
+  if (githubRepo) validateRepo(githubRepo);
+
   return {
     host,
     port,
@@ -83,5 +90,7 @@ export async function loadConfig({ env = process.env, configPath = env.CONFIG_PA
     apiKey,
     multiplier,
     symbolMultipliers,
+    githubToken,
+    githubRepo,
   };
 }
