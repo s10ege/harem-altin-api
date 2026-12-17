@@ -66,13 +66,12 @@ test('opens one issue after more than 10 minutes on a Fallback Source and closes
   await alert.tick();
   assert.deepEqual(writes(github.calls), [
     'POST /repos/owner/repo/issues',
-    'POST /repos/owner/repo/issues/41/comments',
     'PATCH /repos/owner/repo/issues/41',
   ]);
   assert.deepEqual(github.calls.at(-1).body, { state: 'closed', state_reason: 'completed' });
 
   await alert.tick();
-  assert.equal(writes(github.calls).length, 3, 'nothing more once closed');
+  assert.equal(writes(github.calls).length, 2, 'nothing more once closed');
 });
 
 test('Stale Quotes alert the same way, and a recovery before 10 minutes opens nothing', async () => {
@@ -114,7 +113,6 @@ test('an issue left open by a previous run is reused and closed, not duplicated'
   state.health = { fallback: false, stale: false, source: 'anlik' };
   await alert.tick();
   assert.deepEqual(writes(github.calls), [
-    'POST /repos/owner/repo/issues/9/comments',
     'PATCH /repos/owner/repo/issues/9',
   ]);
 });

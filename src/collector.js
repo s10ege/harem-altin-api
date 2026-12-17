@@ -122,6 +122,8 @@ export function createCollector({
   function apply(snapshot, isPrimary) {
     if (isPrimary) quotes.clear();
     for (const item of snapshot.items) {
+      const current = quotes.get(item.symbol);
+      if (!isPrimary && current?.providerTimestampMs != null && (item.providerTimestampMs ?? -Infinity) < current.providerTimestampMs) continue;
       quotes.set(item.symbol, { ...applyMultiplierToQuote(item, multiplierConfig), source: snapshot.source });
     }
     meta = {

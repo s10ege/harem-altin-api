@@ -104,9 +104,6 @@ export function createAlert({
     await adoptExistingIssue();
     if (openIssue === null) return;
     const number = openIssue;
-    await github('POST', `/issues/${number}/comments`, {
-      body: `Quotes recovered: serving fresh Quotes from Source \`${health.source}\` again.`,
-    });
     await github('PATCH', `/issues/${number}`, { state: 'closed', state_reason: 'completed' });
     openIssue = null;
     log(`[alert] Closed issue #${number}`);

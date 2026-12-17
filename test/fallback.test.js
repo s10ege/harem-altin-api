@@ -130,6 +130,27 @@ test('Fallback also starts when the primary answers but is quiet', async () => {
   assert.equal(view.prices.HAS.stale, true);
 });
 
+test('a backup Quote never replaces a fresher Quote', async () => {
+  const { clock, primary, backup, collector } = setup();
+  await collector.pollOnce();
+
+  primary.mode = 'fail';
+  clock.nowMs += 3000;
+  backup.fetchSnapshot = async () => {
+    const fresh = snapshot('doviz', clock.nowMs, { CEYREK: [10000, 10200] });
+    const old = snapshot('doviz', clock.nowMs, { GRAM: [6000, 6090] }, { ageMs: 20 * 60_000 });
+    return { ...fresh, items: [...fresh.items, ...old.items] };
+  };
+  await collector.pollOnce();
+
+  const view = collector.getSnapshot();
+  assert.equal(view.fallback, true);
+  assert.equal(view.prices.CEYREK.source, 'doviz');
+  assert.equal(view.prices.GRAM.source, 'anlik');
+  assert.equal(view.prices.GRAM.buy, 6100);
+  assert.equal(view.prices.GRAM.stale, false);
+});
+
 test('with every Source down the last Quotes are kept and flagged Stale', async () => {
   const { clock, primary, backup, collector } = setup();
   await collector.pollOnce();
