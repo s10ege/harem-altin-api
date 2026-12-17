@@ -1,8 +1,7 @@
 import { applyMultiplierToQuote } from './multiplier.js';
 
 export function createCollector({
-  source,
-  sources = source ? [source] : [],
+  sources = [],
   multiplier = 1,
   symbolMultipliers = {},
   pollIntervalMs = 3000,
@@ -186,6 +185,7 @@ export function createCollector({
         }
         fallback = nextFallback;
         primaryError = nextPrimaryError;
+        if (firstOk.index === 0 && chosen.index > 0) apply(firstOk.snapshot, true);
         apply(chosen.snapshot, chosen.index === 0);
         lastError = null;
         consecutiveErrors = 0;

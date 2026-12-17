@@ -129,7 +129,7 @@ test('collector tracks per-symbol staleness, serves cached snapshot on upstream 
   };
 
   const collector = createCollector({
-    source,
+    sources: [source],
     multiplier: 1.005,
     symbolMultipliers: { CEYREK: 1.01 },
     staleAfterMs: 60_000,
@@ -197,7 +197,7 @@ test('REST endpoints, optional API key, and WebSocket /stream work end-to-end', 
   };
 
   const collector = createCollector({
-    source,
+    sources: [source],
     multiplier: 1.005,
     symbolMultipliers: { CEYREK: 1.01 },
     staleAfterMs: 60_000,

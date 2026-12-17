@@ -125,6 +125,9 @@ test('Fallback also starts when the primary answers but is quiet', async () => {
   assert.equal(view.fallback, true);
   assert.equal(view.primaryError, 'Quotes are Stale');
   assert.equal(view.prices.GRAM.source, 'doviz');
+  assert.equal(view.prices.HAS.source, 'anlik');
+  assert.equal(view.prices.HAS.buy, 6000);
+  assert.equal(view.prices.HAS.stale, true);
 });
 
 test('with every Source down the last Quotes are kept and flagged Stale', async () => {
