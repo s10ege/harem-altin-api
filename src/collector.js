@@ -1,7 +1,7 @@
 import { applyMultiplierToQuote } from './multiplier.js';
 
 export function createCollector({
-  source,
+  sources = [],
   multiplier = 1,
   symbolMultipliers = {},
   pollIntervalMs = 3000,
@@ -9,15 +9,22 @@ export function createCollector({
   maxBackoffMs = 30000,
   now = Date.now,
   onError = () => {},
+  log = () => {},
 } = {}) {
-  if (!source || typeof source.fetchSnapshot !== 'function') {
-    throw new Error('Collector requires a source with fetchSnapshot(signal)');
+  if (sources.length === 0 || sources.some(s => typeof s?.fetchSnapshot !== 'function')) {
+    throw new Error('Collector requires sources with fetchSnapshot(signal)');
   }
 
+  const primary = sources[0];
   const multiplierConfig = { multiplier, symbolMultipliers };
   const listeners = new Set();
+  const sourceCache = new Map();
+  const loggedErrors = new Map();
 
-  let latest = null;
+  const quotes = new Map();
+  let meta = null;
+  let fallback = false;
+  let primaryError = null;
   let lastError = null;
   let consecutiveErrors = 0;
   let running = false;
@@ -26,17 +33,18 @@ export function createCollector({
   let abortController = null;
 
   function buildSnapshotView(nowMs = now()) {
-    if (!latest) return null;
-    const fetchAgeMs = Math.max(0, nowMs - latest.fetchedAtMs);
+    if (!meta) return null;
+    const fetchAgeMs = Math.max(0, nowMs - meta.fetchedAtMs);
     const prices = {};
     let staleCount = 0;
 
-    for (const item of latest.items) {
+    for (const item of quotes.values()) {
       const ageMs = item.providerTimestampMs !== null ? Math.max(0, nowMs - item.providerTimestampMs) : null;
       const itemStale = item.providerTimestampMs === null || (nowMs - item.providerTimestampMs) > staleAfterMs;
       if (itemStale) staleCount++;
       prices[item.symbol] = {
         symbol: item.symbol,
+        source: item.source,
         buy: item.buy,
         sell: item.sell,
         rawBuy: item.rawBuy,
@@ -52,19 +60,21 @@ export function createCollector({
     }
 
     const upstreamOk = lastError === null;
-    const stale = !upstreamOk || fetchAgeMs > staleAfterMs || (latest.items.length > 0 && staleCount === latest.items.length);
+    const stale = !upstreamOk || fetchAgeMs > staleAfterMs || (quotes.size > 0 && staleCount === quotes.size);
 
     return {
-      source: latest.source,
-      upstreamSource: latest.upstreamSource,
-      fetchedAt: latest.fetchedAt,
+      source: meta.source,
+      upstreamSource: meta.upstreamSource,
+      fallback,
+      primaryError,
+      fetchedAt: meta.fetchedAt,
       fetchAgeMs,
       stale,
       staleAfterMs,
       staleCount,
       upstreamOk,
       lastError,
-      count: latest.items.length,
+      count: quotes.size,
       prices,
     };
   }
@@ -77,6 +87,53 @@ export function createCollector({
     }
   }
 
+  // A Source that answered but whose Quotes are all older than the freshness limit is quiet.
+  function isQuiet(snapshot) {
+    const nowMs = now();
+    return !snapshot.items.some(item => item.providerTimestampMs !== null && nowMs - item.providerTimestampMs <= staleAfterMs);
+  }
+
+  // A Source that keeps failing the same way is reported once, not on every poll.
+  function reportSourceError(src, error) {
+    const message = error?.message || 'Upstream fetch failed';
+    if (loggedErrors.get(src) === message) return;
+    loggedErrors.set(src, message);
+    onError(error);
+  }
+
+  // Sources may declare minIntervalMs to be polled less often than the collector ticks.
+  async function fetchFrom(src, signal) {
+    const nowMs = now();
+    const cached = sourceCache.get(src);
+    if (src.minIntervalMs && cached && nowMs - cached.at < src.minIntervalMs) {
+      if (cached.error) throw cached.error;
+      return cached.snapshot;
+    }
+    try {
+      const snapshot = await src.fetchSnapshot(signal);
+      sourceCache.set(src, { at: nowMs, snapshot });
+      return snapshot;
+    } catch (error) {
+      if (!signal.aborted) sourceCache.set(src, { at: nowMs, error });
+      throw error;
+    }
+  }
+
+  function apply(snapshot, isPrimary) {
+    if (isPrimary) quotes.clear();
+    for (const item of snapshot.items) {
+      const current = quotes.get(item.symbol);
+      if (!isPrimary && current?.providerTimestampMs != null && (item.providerTimestampMs ?? -Infinity) < current.providerTimestampMs) continue;
+      quotes.set(item.symbol, { ...applyMultiplierToQuote(item, multiplierConfig), source: snapshot.source });
+    }
+    meta = {
+      source: snapshot.source,
+      upstreamSource: snapshot.upstreamSource,
+      fetchedAt: snapshot.fetchedAt,
+      fetchedAtMs: snapshot.fetchedAtMs,
+    };
+  }
+
   async function pollOnce() {
     if (inFlight) return inFlight;
 
@@ -85,26 +142,59 @@ export function createCollector({
 
     inFlight = (async () => {
       try {
-        const rawSnapshot = await source.fetchSnapshot(controller.signal);
-        const adjustedItems = rawSnapshot.items.map(item => applyMultiplierToQuote(item, multiplierConfig));
-        const adjustedSnapshot = { ...rawSnapshot, items: adjustedItems };
+        let chosen = null;
+        let firstOk = null;
+        let primaryFailure = null;
+        let failure = null;
 
-        latest = adjustedSnapshot;
+        for (const [index, src] of sources.entries()) {
+          let snapshot;
+          try {
+            snapshot = await fetchFrom(src, controller.signal);
+          } catch (error) {
+            if (controller.signal.aborted && !running) return null;
+            failure ??= error;
+            if (index === 0) primaryFailure = error;
+            reportSourceError(src, error);
+            continue;
+          }
+          loggedErrors.delete(src);
+          firstOk ??= { snapshot, index };
+          if (!isQuiet(snapshot)) {
+            chosen = { snapshot, index };
+            break;
+          }
+        }
+        chosen ??= firstOk;
+
+        if (!chosen) {
+          consecutiveErrors++;
+          primaryError = primaryFailure?.message || 'Upstream fetch failed';
+          lastError = (primaryFailure ?? failure)?.message || 'Upstream fetch failed';
+          if (meta && consecutiveErrors === 1) notify(buildSnapshotView());
+          return null;
+        }
+
+        let nextPrimaryError = null;
+        if (primaryFailure) nextPrimaryError = primaryFailure.message || 'Upstream fetch failed';
+        else if (chosen.index > 0) nextPrimaryError = 'Quotes are Stale';
+
+        const nextFallback = chosen.index > 0;
+        if (nextFallback !== fallback) {
+          log(nextFallback
+            ? `[collector] Fallback: serving Quotes from ${chosen.snapshot.source} (${primary.name}: ${nextPrimaryError})`
+            : `[collector] Recovered: serving Quotes from ${chosen.snapshot.source} again`);
+        }
+        fallback = nextFallback;
+        primaryError = nextPrimaryError;
+        if (firstOk.index === 0 && chosen.index > 0) apply(firstOk.snapshot, true);
+        apply(chosen.snapshot, chosen.index === 0);
         lastError = null;
         consecutiveErrors = 0;
 
         const view = buildSnapshotView();
         notify(view);
         return view;
-      } catch (error) {
-        if (controller.signal.aborted && !running) return null;
-        consecutiveErrors++;
-        lastError = error?.message || 'Upstream fetch failed';
-        onError(error);
-        if (latest && consecutiveErrors === 1) {
-          notify(buildSnapshotView());
-        }
-        return null;
       } finally {
         if (abortController === controller) abortController = null;
         inFlight = null;
@@ -180,7 +270,9 @@ export function createCollector({
         hasSnapshot: false,
         upstreamOk: lastError === null,
         stale: true,
-        source: source.name,
+        source: primary.name,
+        fallback: false,
+        primaryError,
         fetchedAt: null,
         fetchAgeMs: null,
         count: 0,
@@ -194,6 +286,8 @@ export function createCollector({
       upstreamOk: view.upstreamOk,
       stale: view.stale,
       source: view.source,
+      fallback: view.fallback,
+      primaryError: view.primaryError,
       fetchedAt: view.fetchedAt,
       fetchAgeMs: view.fetchAgeMs,
       count: view.count,

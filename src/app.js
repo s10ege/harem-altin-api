@@ -146,6 +146,7 @@ export function createApp({ collector, apiKey = '' } = {}) {
       sendJson(res, 200, {
         source: snapshot.source,
         upstreamSource: snapshot.upstreamSource,
+        fallback: snapshot.fallback,
         fetchedAt: snapshot.fetchedAt,
         fetchAgeMs: snapshot.fetchAgeMs,
         stale: price.stale || !snapshot.upstreamOk || snapshot.fetchAgeMs > snapshot.staleAfterMs,

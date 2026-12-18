@@ -6,12 +6,14 @@
 
 **Your own live Kapalıçarşı gold and currency API. Self-host anywhere, free.**
 
-Run on a VPS, home server or laptop with Docker or Node.js 22+. Prices come from the public [anlikaltinfiyatlari.com](https://anlikaltinfiyatlari.com) feed of Harem Altın prices.
+Run on a VPS, home server or laptop with Docker or Node.js 22+. Prices come from the public [anlikaltinfiyatlari.com](https://anlikaltinfiyatlari.com) feed of Harem Altın prices, with an automatic fallback to the Harem prices republished by [doviz.com](https://altin.doviz.com/harem).
 
 - Gold, silver and major currencies, served as clean JSON.
 - REST queries and full-snapshot WebSocket updates.
 - Global and per-symbol multipliers for your own pricing.
 - Provider timestamps and `stale` flags; last prices survive upstream outages.
+- Automatic fallback to a backup source, with a `source` tag on every quote.
+- Optional GitHub issue alert when quotes stay stale or on the fallback source.
 - One lightweight collector, no browser, account or subscription.
 
 ### Quickstart
@@ -45,6 +47,8 @@ Environment variables override JSON settings. For a file, use `node server.js --
 | `API_KEY` | `apiKey` | empty | Protect every endpoint |
 | `PRICE_MULTIPLIER` | `multiplier` | `1` | Global buy/sell factor, greater than zero |
 | `SYMBOL_MULTIPLIERS` | `symbolMultipliers` | `{}` | Overrides, e.g. `{"CEYREK":1.008}` |
+| `GITHUB_TOKEN` | `githubToken` | empty | Token that can write issues in `GITHUB_REPO`; enables the alert |
+| `GITHUB_REPO` | `githubRepo` | empty | Repo for alert issues, as `owner/name` |
 | `BIND_ADDRESS` / `BIND_PORT` | - | `127.0.0.1` / `8787` | Docker host address/port instead of `HOST`/`PORT` |
 
 ### API
@@ -72,6 +76,18 @@ Price endpoints return `503` until the first fetch. Prices live in memory; upstr
 - **systemd (without root):** [deploy/harem-gold-api.user.service](deploy/harem-gold-api.user.service) carries the setup steps in its comments. Run `sudo loginctl enable-linger "$USER"` once so it survives logout and starts at boot.
 
 Keep access on a private network such as Tailscale, or use an HTTPS reverse proxy with `API_KEY` set. Keep keys server-side in public web apps.
+
+### Sources and fallback
+
+Prices come from the Anlık relay. When it fails, or answers with only Stale quotes, the service falls back to the Harem prices republished on doviz.com and returns to Anlık as soon as it recovers. Prices jump as published when the source switches; nothing is smoothed.
+
+- Every quote carries `source` (`anlik` or `doviz`); the snapshot has `source` for the source now serving, `fallback` (`true` on the backup) and `primaryError`. Existing fields and symbols keep their names.
+- doviz.com covers most instruments, not `HAS`, `XAUXAG`, `ATA5`, `ATA5_ESKI`, `XAGUSD`, `GUMUSUSD`, `JODTRY` and `KWDTRY`. Those keep their last Anlık price and turn `stale` after the freshness limit.
+- doviz.com is polled at most every 15 seconds, and only while the primary is unhealthy.
+
+### Alert
+
+With `GITHUB_TOKEN` and `GITHUB_REPO` set, the service opens one GitHub issue when it has been on the fallback source, or its quotes have been Stale, for more than 10 minutes, and closes it when quotes recover. Use a fine-grained token limited to that repo with the Issues read and write permission. Without a token the alert is disabled and the startup log says so.
 
 ### Multiplier
 
@@ -133,6 +149,11 @@ WebSocket: `ws://127.0.0.1:8787/stream?token=<anahtar>`; HTTPS arkasında `wss:/
 - **systemd (root olmadan):** [deploy/harem-gold-api.user.service](deploy/harem-gold-api.user.service) dosyasının yorumlarında kurulum adımları yer alır. Oturum kapandıktan sonra ve açılışta çalışması için bir kez `sudo loginctl enable-linger "$USER"` çalıştırın.
 
 Tailscale gibi özel bir ağ kullanın veya `API_KEY` ayarlayıp HTTPS ters vekil arkasında sunun. Herkese açık web uygulamalarında anahtarı sunucu tarafında tutun.
+
+### Kaynak yedeği ve uyarı
+
+Anlık kaynağı hata verirse ya da yalnızca eski (`stale`) fiyat dönerse servis, doviz.com'da yayımlanan Harem fiyatlarına geçer; Anlık düzelince geri döner. Her fiyatta `source` alanı (`anlik` veya `doviz`) vardır; liste düzeyinde `fallback` yedeğe geçildiğini gösterir. doviz.com'da olmayan semboller (`HAS` gibi) son Anlık fiyatını korur ve süre dolunca `stale` olur.
+`GITHUB_TOKEN` ve `GITHUB_REPO` (`sahip/depo`) ayarlıysa servis yedekte ya da `stale` durumda 10 dakikadan uzun kalırsa o depoda bir issue açar, fiyatlar düzelince kapatır. Token yoksa uyarı kapalıdır.
 
 ### Çarpan ve lisans
 

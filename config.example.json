@@ -7,5 +7,7 @@
   "symbolMultipliers": {
     "CEYREK": 1.0,
     "CEYREK_ESKI": 1.0
-  }
+  },
+  "githubToken": "",
+  "githubRepo": ""
 }
