@@ -1,5 +1,7 @@
 import { applyMultiplierToQuote } from './multiplier.js';
 
+const HALF_DAY_MS = 12 * 60 * 60 * 1000;
+
 export function createCollector({
   sources = [],
   multiplier = 1,
@@ -19,6 +21,7 @@ export function createCollector({
   const multiplierConfig = { multiplier, symbolMultipliers };
   const listeners = new Set();
   const sourceCache = new Map();
+  const datedQuotes = new Map(sources.map(src => [src, new Map()]));
   const loggedErrors = new Map();
 
   const quotes = new Map();
@@ -101,6 +104,25 @@ export function createCollector({
     onError(error);
   }
 
+  // A time-only stamp is resolved against the clock on every poll, so an unchanged Quote would move to
+  // the next day once that time comes round again. It keeps the day it was first resolved to instead.
+  // The first poll after a start has nothing to compare with and takes the Source's resolution.
+  function keepFirstDate(src, snapshot) {
+    const dated = datedQuotes.get(src);
+    const items = snapshot.items.map(item => {
+      if (item.providerTimestampRaw === null || item.providerTimestampMs === null) return item;
+      const first = dated.get(item.symbol);
+      const unchanged = first?.providerTimestampRaw === item.providerTimestampRaw
+        && first.buy === item.buy && first.sell === item.sell;
+      const kept = unchanged && item.providerTimestampMs - first.providerTimestampMs > HALF_DAY_MS
+        ? { ...item, providerTimestamp: first.providerTimestamp, providerTimestampMs: first.providerTimestampMs }
+        : item;
+      dated.set(item.symbol, kept);
+      return kept;
+    });
+    return { ...snapshot, items };
+  }
+
   // Sources may declare minIntervalMs to be polled less often than the collector ticks.
   async function fetchFrom(src, signal) {
     const nowMs = now();
@@ -110,7 +132,7 @@ export function createCollector({
       return cached.snapshot;
     }
     try {
-      const snapshot = await src.fetchSnapshot(signal);
+      const snapshot = keepFirstDate(src, await src.fetchSnapshot(signal));
       sourceCache.set(src, { at: nowMs, snapshot });
       return snapshot;
     } catch (error) {
@@ -208,7 +230,7 @@ export function createCollector({
     if (!running) return;
     const delay = consecutiveErrors === 0
       ? pollIntervalMs
-      : Math.min(pollIntervalMs * (2 ** (consecutiveErrors - 1)), maxBackoffMs);
+      : Math.min(pollIntervalMs * (2 ** (consecutiveErrors - 1)), Math.max(maxBackoffMs, pollIntervalMs));
     timer = setTimeout(async () => {
       timer = null;
       if (!running) return;

@@ -83,6 +83,7 @@ Prices come from the Anlık relay. When it fails, or answers with only Stale quo
 
 - Every quote carries `source` (`anlik` or `doviz`); the snapshot has `source` for the source now serving, `fallback` (`true` on the backup) and `primaryError`. Existing fields and symbols keep their names.
 - doviz.com covers most instruments, not `HAS`, `XAUXAG`, `ATA5`, `ATA5_ESKI`, `XAGUSD`, `GUMUSUSD`, `JODTRY` and `KWDTRY`. Those keep their last Anlık price and turn `stale` after the freshness limit.
+- A quote that stops changing keeps its real age, even when the source sends only a time of day. After a restart there is no earlier quote to compare with, so such a quote is dated to the latest day its time allows: one that stopped on an earlier day can read as fresh once, for a few minutes around that time, and then only ages.
 - doviz.com is polled at most every 15 seconds, and only while the primary is unhealthy.
 
 ### Alert
@@ -153,6 +154,7 @@ Tailscale gibi özel bir ağ kullanın veya `API_KEY` ayarlayıp HTTPS ters veki
 ### Kaynak yedeği ve uyarı
 
 Anlık kaynağı hata verirse ya da yalnızca eski (`stale`) fiyat dönerse servis, doviz.com'da yayımlanan Harem fiyatlarına geçer; Anlık düzelince geri döner. Her fiyatta `source` alanı (`anlik` veya `doviz`) vardır; liste düzeyinde `fallback` yedeğe geçildiğini gösterir. doviz.com'da olmayan semboller (`HAS` gibi) son Anlık fiyatını korur ve süre dolunca `stale` olur.
+Değişmeyen fiyat, kaynak yalnızca saat gönderse bile gerçek yaşını korur. Yeniden başlatmadan sonra karşılaştıracak önceki fiyat olmadığından böyle bir fiyat, saatinin izin verdiği en son güne yazılır: önceki bir günde durmuş fiyat o saat civarında bir kez, birkaç dakika güncel görünebilir, sonra yalnızca yaşlanır.
 `GITHUB_TOKEN` ve `GITHUB_REPO` (`sahip/depo`) ayarlıysa servis yedekte ya da `stale` durumda 10 dakikadan uzun kalırsa o depoda bir issue açar, fiyatlar düzelince kapatır. Token yoksa uyarı kapalıdır.
 
 ### Çarpan ve lisans
