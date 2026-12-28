@@ -30,3 +30,12 @@ _Avoid_: Failover, backup mode
 
 **Calculated Quote**:
 HAS derived from the served GRAM **Quote**, with its **Source** and provider time. Buy is divided by 0.995 and sell by 1.004, rounded half up to the kuruş before applying HAS's own multiplier. Marked `calculated: true`. ATA5 and ATA5_ESKI are not calculated or served.
+
+**Second Opinion**:
+The timed GRAM buy and sell prices read independently from canlialtinfiyatlari.com's public front page every five minutes while alerting is enabled. Used only for alerts and evidence of market stillness, never as a served **Quote** or a **Fallback**.
+
+**Deviation**:
+Either GRAM price in the **Second Opinion** differs from Doviz by more than 0.5% of Doviz's corresponding price, before multipliers, using exact decimals. Readings must be within five minutes of each other. A separate ten-minute delay shares the alert issue with **Stale** and **Fallback** reasons.
+
+**Market Stillness**:
+At least two successful **Second Opinion** readings, the latest after the last dated Doviz GRAM **Quote**, with no observed second-opinion movement after that quote. Suppresses only the **Stale** alert reason, never price freshness flags. Movement starts a new Stale alert delay; unreadable or expired evidence restores normal alert rules. This is observed evidence, not a market calendar.

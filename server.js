@@ -5,6 +5,8 @@ import { createDovizSource } from './src/sources/doviz.js';
 import { createCollector } from './src/collector.js';
 import { createApp } from './src/app.js';
 import { createAlert } from './src/alert.js';
+import { createCanliReader } from './src/sources/canli.js';
+import { createSecondOpinion } from './src/second-opinion.js';
 
 const USAGE = `Usage: node server.js [--config path/to/config.json]
 
@@ -42,8 +44,14 @@ async function main() {
   });
 
   const sources = [createDovizSource(), createAnlikSource()];
+  const secondOpinion = config.githubToken && config.githubRepo ? createSecondOpinion({
+    reader: createCanliReader(),
+    getDovizQuote: () => collector.getDovizGram(),
+    log: message => console.log(message),
+  }) : null;
   const collector = createCollector({
     sources,
+    secondOpinion,
     multiplier: config.multiplier,
     symbolMultipliers: config.symbolMultipliers,
     pollIntervalMs: config.pollIntervalMs,
@@ -70,6 +78,7 @@ async function main() {
     console.log(`[server] Received ${signal}, shutting down...`);
     try {
       await alert.stop();
+      await secondOpinion?.stop();
       await collector.stop();
       await app.close();
     } catch (error) {
@@ -88,6 +97,7 @@ async function main() {
   );
 
   alert.start();
+  secondOpinion?.start();
   void collector.start();
 }
 

@@ -108,13 +108,65 @@ test('an issue left open by a previous run is reused and closed, not duplicated'
   await alert.tick();
   clock.nowMs += 11 * MIN;
   await alert.tick();
-  assert.deepEqual(writes(github.calls), []);
+  assert.deepEqual(writes(github.calls), ['PATCH /repos/owner/repo/issues/9']);
 
   state.health = { fallback: false, stale: false, source: 'anlik' };
   await alert.tick();
   assert.deepEqual(writes(github.calls), [
     'PATCH /repos/owner/repo/issues/9',
+    'PATCH /repos/owner/repo/issues/9',
   ]);
+  assert.equal(github.calls.at(-1).body.state, 'closed');
+});
+
+test('Stale and Fallback have independent ten-minute delays', async () => {
+  const { clock, state, github, alert } = setup({ health: { stale: true } });
+  await alert.tick();
+  clock.nowMs += 9 * MIN;
+  state.health = { stale: false, fallback: true, source: 'anlik' };
+  await alert.tick();
+  clock.nowMs += 2 * MIN;
+  await alert.tick();
+  assert.deepEqual(writes(github.calls), []);
+  clock.nowMs += 9 * MIN;
+  await alert.tick();
+  assert.equal(github.calls.at(-1).method, 'POST');
+});
+
+test('closed-market proof only suppresses Stale, never Fallback', async () => {
+  const { clock, github, alert } = setup({ health: {
+    stale: true, fallback: true, source: 'anlik', secondOpinion: { marketClosed: true, deviating: false },
+  } });
+  await alert.tick();
+  clock.nowMs += 11 * MIN;
+  await alert.tick();
+  const body = github.calls.at(-1).body.body;
+  assert.match(body, /fallback: since/);
+  assert.doesNotMatch(body, /stale: since/);
+});
+
+test('a legacy alert issue is reused after restart', async () => {
+  const { github, alert } = setup({ existing: [{ number: 12, title: 'Harem Altin API: Quotes are Stale or on a Fallback Source' }] });
+  await alert.tick();
+  assert.deepEqual(writes(github.calls), ['PATCH /repos/owner/repo/issues/12']);
+  assert.equal(github.calls.at(-1).body.state, 'closed');
+});
+
+test('one issue stays open while another reason remains, without borrowing its elapsed time', async () => {
+  const { clock, state, github, alert } = setup({ health: { stale: true } });
+  await alert.tick();
+  clock.nowMs += 11 * MIN;
+  await alert.tick();
+  state.health = { stale: false, fallback: true, source: 'anlik' };
+  await alert.tick();
+  assert.equal(writes(github.calls).length, 1);
+  clock.nowMs += 11 * MIN;
+  await alert.tick();
+  assert.equal(github.calls.at(-1).body.state, undefined, 'existing issue is updated, not closed or duplicated');
+  assert.match(github.calls.at(-1).body.body, /fallback: since/);
+  state.health = { stale: false, fallback: false };
+  await alert.tick();
+  assert.equal(github.calls.at(-1).body.state, 'closed');
 });
 
 test('a failing GitHub call is reported and retried on the next check', async () => {

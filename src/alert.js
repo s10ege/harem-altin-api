@@ -1,6 +1,7 @@
 export const ALERT_AFTER_MS = 10 * 60 * 1000;
 export const ALERT_CHECK_INTERVAL_MS = 30 * 1000;
-export const ALERT_TITLE = 'Harem Altin API: Quotes are Stale or on a Fallback Source';
+export const ALERT_TITLE = 'Harem Altin API: Quote Alert';
+const LEGACY_TITLE = 'Harem Altin API: Quotes are Stale or on a Fallback Source';
 
 const API_BASE = 'https://api.github.com';
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -12,19 +13,24 @@ export function validateRepo(repo) {
   return repo;
 }
 
-function describeProblem(health) {
+function describeProblem(health, reasons) {
   const parts = [];
-  if (health.fallback) {
+  if (reasons.has('fallback')) {
     parts.push(`Serving Quotes from Fallback Source \`${health.source}\`; primary Source problem: ${health.primaryError ?? 'unknown'}.`);
   }
-  if (health.stale) {
+  if (reasons.has('stale')) {
     parts.push(`Quotes are Stale (last fetch ${health.fetchedAt ?? 'never'}, last error: ${health.lastError ?? 'none'}).`);
+  }
+  if (reasons.has('deviation')) {
+    const { quote, doviz } = health.secondOpinion;
+    parts.push(`GRAM differs by more than 0.5% of Doviz (buy compared with buy, sell with sell, before multipliers).\n`
+      + `doviz.com: buy ${doviz.buy}, sell ${doviz.sell}; Quote time ${doviz.providerTimestamp ?? 'unknown'}, read ${doviz.fetchedAt}.\n`
+      + `canlialtinfiyatlari.com: buy ${quote.buy}, sell ${quote.sell}; page clock ${quote.providerTimestampRaw} (date not published), read ${quote.fetchedAt}.`);
   }
   return parts.join('\n');
 }
 
-// Opens one GitHub issue once the service has been on a Fallback Source or Stale for longer than
-// alertAfterMs, and closes it again when Quotes recover. Without a token or repo it does nothing.
+// Each reason has its own delay; all reasons share one issue.
 export function createAlert({
   collector,
   token = '',
@@ -45,7 +51,8 @@ export function createAlert({
   }
   validateRepo(repo);
 
-  let problemSinceMs = null;
+  const reasons = new Map();
+  let reportedReasons = '';
   let openIssue = null;
   let adopted = false;
   let timer = null;
@@ -76,36 +83,56 @@ export function createAlert({
   async function adoptExistingIssue() {
     if (adopted) return;
     const issues = await github('GET', '/issues?state=open&per_page=100');
-    openIssue = issues.find(issue => !issue.pull_request && issue.title === ALERT_TITLE)?.number ?? null;
+    openIssue = issues.find(issue => !issue.pull_request
+      && [ALERT_TITLE, LEGACY_TITLE].includes(issue.title))?.number ?? null;
     adopted = true;
   }
 
   async function evaluate() {
     const health = collector.getHealth();
     const nowMs = now();
-    const problem = health.fallback || health.stale;
+    const opinion = health.secondOpinion;
+    const active = {
+      fallback: health.fallback,
+      stale: health.stale && !opinion?.marketClosed,
+      // Losing the comparison cannot open an issue, but an existing deviation
+      // issue waits for agreement rather than treating an unreadable page as recovery.
+      deviation: opinion?.deviating === true || (opinion?.deviating === null
+        && openIssue !== null && reasons.has('deviation')),
+    };
+    for (const [reason, present] of Object.entries(active)) {
+      if (!present) reasons.delete(reason);
+      else if (!reasons.has(reason)) reasons.set(reason, nowMs);
+    }
 
-    if (problem) {
-      problemSinceMs ??= nowMs;
-      if (nowMs - problemSinceMs <= alertAfterMs) return;
+    if (reasons.size > 0) {
+      if (![...reasons.values()].some(since => nowMs - since > alertAfterMs)) return;
       await adoptExistingIssue();
-      if (openIssue !== null) return;
-      const minutes = Math.floor((nowMs - problemSinceMs) / 60000);
+      const signature = [...reasons.keys()].join(',');
+      const body = `Quote alert reasons:\n\n${[...reasons].map(([reason, since]) => `${reason}: since ${new Date(since).toISOString()}`).join('\n')}\n\n${describeProblem(health, reasons)}\n\nThis issue closes automatically when no alert reason remains.`;
+      if (openIssue !== null) {
+        if (reportedReasons !== signature) {
+          await github('PATCH', `/issues/${openIssue}`, { title: ALERT_TITLE, body });
+          reportedReasons = signature;
+        }
+        return;
+      }
       const issue = await github('POST', '/issues', {
         title: ALERT_TITLE,
-        body: `Quotes have been Stale or on a Fallback Source for more than ${minutes} minutes (since ${new Date(problemSinceMs).toISOString()}).\n\n${describeProblem(health)}\n\nThis issue closes automatically when Quotes recover.`,
+        body,
       });
       openIssue = issue.number;
+      reportedReasons = signature;
       log(`[alert] Opened issue #${openIssue}`);
       return;
     }
 
-    problemSinceMs = null;
     await adoptExistingIssue();
     if (openIssue === null) return;
     const number = openIssue;
     await github('PATCH', `/issues/${number}`, { state: 'closed', state_reason: 'completed' });
     openIssue = null;
+    reportedReasons = '';
     log(`[alert] Closed issue #${number}`);
   }
 
@@ -128,7 +155,7 @@ export function createAlert({
   function start() {
     if (running) return;
     running = true;
-    log(`[alert] Enabled: issues in ${repo} after ${Math.round(alertAfterMs / 60000)} minutes on a Fallback Source or Stale`);
+    log(`[alert] Enabled: issues in ${repo} after ${Math.round(alertAfterMs / 60000)} minutes Stale, on a Fallback Source or with GRAM deviation`);
     schedule();
   }
 

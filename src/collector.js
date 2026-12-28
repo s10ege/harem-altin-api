@@ -12,6 +12,7 @@ export function createCollector({
   pollIntervalMs = 3000,
   staleAfterMs = 300000,
   maxBackoffMs = 30000,
+  secondOpinion = null,
   now = Date.now,
   onError = () => {},
   log = () => {},
@@ -43,6 +44,7 @@ export function createCollector({
   let timer = null;
   let inFlight = null;
   let abortController = null;
+  let dovizGram = null;
 
   function buildSnapshotView(nowMs = now()) {
     if (!meta) return null;
@@ -245,6 +247,16 @@ export function createCollector({
       const current = quotes.get(item.symbol);
       if (current && (item.providerTimestampMs ?? -Infinity) < (current.providerTimestampMs ?? -Infinity)) continue;
       quotes.set(item.symbol, { ...item, source: snapshot.source });
+      if (snapshot.source === 'doviz' && item.symbol === 'GRAM') {
+        dovizGram = {
+          buy: item.buyDecimal ?? String(item.buy),
+          sell: item.sellDecimal ?? String(item.sell),
+          providerTimestamp: item.providerTimestamp,
+          providerTimestampMs: item.providerTimestampMs,
+          fetchedAt: snapshot.fetchedAt,
+          fetchedAtMs: snapshot.fetchedAtMs,
+        };
+      }
     }
     meta = {
       source: snapshot.source,
@@ -352,6 +364,7 @@ export function createCollector({
 
   function getHealth(nowMs = now()) {
     const view = buildSnapshotView(nowMs);
+    const opinion = secondOpinion ? { secondOpinion: secondOpinion.getStatus(nowMs) } : {};
     if (!view) {
       return {
         ok: false,
@@ -366,6 +379,7 @@ export function createCollector({
         count: 0,
         staleCount: 0,
         lastError,
+        ...opinion,
       };
     }
     return {
@@ -381,6 +395,7 @@ export function createCollector({
       count: view.count,
       staleCount: view.staleCount,
       lastError: view.lastError,
+      ...opinion,
     };
   }
 
@@ -392,5 +407,6 @@ export function createCollector({
     getSnapshot,
     getQuote,
     getHealth,
+    getDovizGram: () => dovizGram,
   };
 }
