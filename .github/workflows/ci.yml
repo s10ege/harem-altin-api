@@ -16,3 +16,57 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm test
+
+  publish:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, home-vps]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/s10ege/harem-altin-api:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build image
+        run: |
+          set -eu
+          docker build \
+            --platform linux/amd64 \
+            --pull \
+            -t "${IMAGE}" \
+            .
+      - name: Verify image
+        run: |
+          set -eu
+          CONTAINER="harem-altin-api-verify-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "${CONTAINER}" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "${CONTAINER}" -p 127.0.0.1::8787 -e API_KEY=verify-key "${IMAGE}"
+          HEALTH_URL="http://$(docker port "${CONTAINER}" 8787/tcp)/health"
+          export HEALTH_URL
+          if ! timeout 30 sh -c 'until [ "$(curl -s -o /dev/null -w "%{http_code}" "${HEALTH_URL}")" = 401 ]; do sleep 1; done'; then
+            echo "Expected 401 on /health without a key within 30 seconds" >&2
+            docker logs "${CONTAINER}" >&2
+            exit 1
+          fi
+          CONTAINER_UID="$(docker exec "${CONTAINER}" id -u)"
+          if [ "${CONTAINER_UID}" = 0 ]; then
+            echo "Container runs as root" >&2
+            exit 1
+          fi
+      - name: Push image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          DOCKER_CONFIG="$(mktemp -d)"
+          export DOCKER_CONFIG
+          trap 'rm -rf "${DOCKER_CONFIG}"' EXIT
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker push "${IMAGE}"
+      - name: Remove local image tag
+        if: always()
+        run: |
+          set -eu
+          docker image rm "${IMAGE}" >/dev/null 2>&1 || true

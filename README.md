@@ -18,7 +18,20 @@ Run on a VPS, home server or laptop with Docker or Node.js 22+. Prices come from
 
 ### Quickstart
 
-Clone the repo, then use Docker with the Compose plugin:
+Run a prebuilt `linux/amd64` container image from GitHub Container Registry without cloning or building (published after tests pass on `main`, tagged by full commit SHA with no moving tag):
+
+```sh
+echo 'API_KEY=<key>' > .env
+docker run -d --name harem-gold-api \
+  --restart unless-stopped \
+  --env-file .env \
+  -p 127.0.0.1:8787:8787 \
+  ghcr.io/s10ege/harem-altin-api:<full-commit-sha>
+```
+
+The image contains no settings or secrets, runs as the unprivileged `node` user, and defines a `HEALTHCHECK` against `/health` that reads `API_KEY` (or `CONFIG_PATH`) from the container environment without placing a key on any command line.
+
+Or clone the repo and build locally with Docker Compose:
 
 ```sh
 git clone https://github.com/s10ege/harem-altin-api.git
@@ -49,7 +62,7 @@ Environment variables override JSON settings. For a file, use `node server.js --
 | `SYMBOL_MULTIPLIERS` | `symbolMultipliers` | `{}` | Overrides, e.g. `{"CEYREK":1.008}` |
 | `GITHUB_TOKEN` | `githubToken` | empty | Token that can write issues in `GITHUB_REPO`; enables the alert |
 | `GITHUB_REPO` | `githubRepo` | empty | Repo for alert issues, as `owner/name` |
-| `BIND_ADDRESS` / `BIND_PORT` | - | `127.0.0.1` / `8787` | Docker host address/port instead of `HOST`/`PORT` |
+| `BIND_ADDRESS` / `BIND_PORT` | - | `127.0.0.1` / `8787` | Docker Compose host address/port instead of `HOST`/`PORT`; with `docker run`, use `-p` |
 
 ### API
 
@@ -116,7 +129,20 @@ Docker veya Node.js 22+ ile VPS, ev sunucusu ya da dizüstünde çalışır. Har
 
 ### Hızlı başlangıç
 
-Docker ve Compose eklentisiyle:
+Klonlama veya derleme yapmadan GitHub Container Registry'deki hazır `linux/amd64` konteyner imajını çalıştırın (`main` üzerindeki testler geçince tam commit SHA etiketiyle yayımlanır, hareketli etiket yoktur):
+
+```sh
+echo 'API_KEY=<anahtar>' > .env
+docker run -d --name harem-gold-api \
+  --restart unless-stopped \
+  --env-file .env \
+  -p 127.0.0.1:8787:8787 \
+  ghcr.io/s10ege/harem-altin-api:<tam-commit-sha>
+```
+
+İmaj hiçbir ayar veya gizli anahtar içermez, yetkisiz `node` kullanıcısıyla çalışır ve `/health` için anahtarı komut satırına yazmadan konteyner ortamından (`API_KEY` veya `CONFIG_PATH`) okuyan yerleşik bir `HEALTHCHECK` içerir.
+
+Ya da depoyu klonlayıp Docker ve Compose eklentisiyle yerel olarak derleyin:
 
 ```sh
 git clone https://github.com/s10ege/harem-altin-api.git
@@ -135,7 +161,7 @@ node server.js
 ### Ayarlar ve API
 
 Tüm ayarlar ve varsayılanlar [Configuration](#configuration) tablosundadır. Ortam değişkenleri JSON ayarlarından önceliklidir; dosya için `node server.js --config config.json` kullanın.
-Docker'da dış adres ve port `BIND_ADDRESS` / `BIND_PORT` ile ayarlanır; varsayılan `127.0.0.1:8787`.
+Docker Compose'da dış adres ve port `BIND_ADDRESS` / `BIND_PORT` ile ayarlanır; varsayılan `127.0.0.1:8787`. `docker run` ile `-p` kullanın.
 
 [API tablosu](#api): `/prices` tüm fiyatları, `/prices/:symbol` tek fiyatı, `/health` durumu sunar; `/stream` WebSocket üzerinden tam liste gönderir.
 `API_KEY` ayarlıysa tüm uç noktalar `Authorization: Bearer <anahtar>` ister; WebSocket için `?token=<anahtar>` da kullanılabilir.
