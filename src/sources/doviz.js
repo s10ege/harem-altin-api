@@ -89,6 +89,8 @@ function buildItem(symbol, bidRaw, askRaw, hhmm, pageMs, nowMs) {
     symbol,
     buy,
     sell,
+    buyDecimal: bidRaw.trim().replace(/\./g, '').replace(',', '.'),
+    sellDecimal: askRaw.trim().replace(/\./g, '').replace(',', '.'),
     // doviz.com's change figure uses a different baseline than Harem's, so it is not republished.
     percent: null,
     raw: { alis: bidRaw, satis: askRaw, zaman: hhmm },

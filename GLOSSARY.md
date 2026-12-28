@@ -30,3 +30,12 @@ _Avoid_: Failover, backup mode
 
 **Calculated Quote**:
 HAS derived from the served GRAM **Quote**, with its **Source** and provider time. Buy is divided by 0.995 and sell by 1.004, rounded half up to the kuruş before applying HAS's own multiplier. Marked `calculated: true`. ATA5 and ATA5_ESKI are not calculated or served.
+
+**Second Opinion**:
+The timed GRAM buy and sell prices read independently from canlialtinfiyatlari.com's public front page every five minutes while alerting is enabled. Used only for alerts and evidence of market stillness, never as a served **Quote** or a **Fallback**.
+
+**Deviation**:
+Either GRAM price in the **Second Opinion** differs from Doviz by more than 0.5% of Doviz's corresponding price, before multipliers, using exact decimals. Each second-page reading is compared once with the Doviz reading known then, at most five minutes earlier; the paired verdict lasts until the next reading or evidence expiry. A separate ten-minute delay shares the alert issue with **Stale** and **Fallback** reasons.
+
+**Market Stillness**:
+Two equal consecutive successful **Second Opinion** readings, the latest after the last dated Doviz GRAM **Quote**, with no movement proven after that quote plus a one-hour closing allowance. A change proves movement after the preceding reading. Counts only while doviz.com is readable and its last GRAM read is at most five minutes old, so an outage still alarms. Ends only the **Stale** alert reason, never price freshness flags. A Stale issue opened while the second page still moved after the close closes itself once stillness is confirmed and no other reason remains; the alarm is not held back until the allowance is over. Different readings start the normal Stale delay; movement proven beyond the allowance prevents later stillness from suppressing it. Unreadable or expired evidence restores normal alert rules. This is observed evidence, not a market calendar.
