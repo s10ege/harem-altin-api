@@ -41,7 +41,7 @@ async function main() {
     configPath: values.config ?? process.env.CONFIG_PATH,
   });
 
-  const sources = [createAnlikSource(), createDovizSource()];
+  const sources = [createDovizSource(), createAnlikSource()];
   const collector = createCollector({
     sources,
     multiplier: config.multiplier,

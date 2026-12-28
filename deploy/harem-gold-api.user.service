@@ -1,4 +1,4 @@
-# systemd user unit for hosts without root (e.g. home-vps, Node from mise, no /usr/bin/node).
+# systemd user unit for hosts without root (Node from mise, no /usr/bin/node).
 # 1. Put the code in ~/apps/harem-gold-api (git clone, or `git archive <ref> | ssh host tar -x -C ...`)
 #    and run `npm ci --omit=dev` there with Node >= 22.
 # 2. Create ~/.config/harem-gold-api/env, mode 0600: HOST=<Tailscale IP>, PORT=8787, API_KEY=<secret>.
@@ -7,7 +7,7 @@
 #    `systemctl --user daemon-reload && systemctl --user enable --now harem-gold-api`.
 # 5. Run `sudo loginctl enable-linger <user>` once, or the unit stops at logout and won't start at boot.
 [Unit]
-Description=Self-hosted Harem Gold-Price API (Anlik collector)
+Description=Self-hosted Harem Gold-Price API (Doviz collector with verified Anlik fallback)
 After=network-online.target
 Wants=network-online.target
 

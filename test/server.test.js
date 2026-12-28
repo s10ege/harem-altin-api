@@ -10,21 +10,21 @@ import { loadConfig, parseSymbolMultipliersEnv } from '../src/config.js';
 import { createCollector } from '../src/collector.js';
 import { createApp } from '../src/app.js';
 
-function makeSnapshot({ fetchedAtMs, hasBuy = 6083.24, hasSell = 6120.49, hasTsMs = fetchedAtMs - 3000, sekTsMs = fetchedAtMs - 300_000 }) {
+function makeSnapshot({ fetchedAtMs, gramBuy = 6083.24, gramSell = 6120.49, gramTsMs = fetchedAtMs - 3000, sekTsMs = fetchedAtMs - 300_000 }) {
   return {
-    source: 'anlik',
-    upstreamSource: 'HA',
+    source: 'doviz',
+    upstreamSource: 'Harem',
     fetchedAt: new Date(fetchedAtMs).toISOString(),
     fetchedAtMs,
     items: [
       {
-        symbol: 'HAS',
-        buy: hasBuy,
-        sell: hasSell,
+        symbol: 'GRAM',
+        buy: gramBuy,
+        sell: gramSell,
         percent: -0.31,
-        raw: { alis: String(hasBuy), satis: String(hasSell), zaman: '00:39:34', percent: '-0.31' },
-        providerTimestamp: new Date(hasTsMs).toISOString(),
-        providerTimestampMs: hasTsMs,
+        raw: { alis: String(gramBuy), satis: String(gramSell), zaman: '00:39:34', percent: '-0.31' },
+        providerTimestamp: new Date(gramTsMs).toISOString(),
+        providerTimestampMs: gramTsMs,
         providerTimestampRaw: '00:39:34',
       },
       {
@@ -33,8 +33,8 @@ function makeSnapshot({ fetchedAtMs, hasBuy = 6083.24, hasSell = 6120.49, hasTsM
         sell: 10008,
         percent: -0.77,
         raw: { alis: '9857', satis: '10008', zaman: '00:39:34', percent: '-0.77' },
-        providerTimestamp: new Date(hasTsMs).toISOString(),
-        providerTimestampMs: hasTsMs,
+        providerTimestamp: new Date(gramTsMs).toISOString(),
+        providerTimestampMs: gramTsMs,
         providerTimestampRaw: '00:39:34',
       },
       {
@@ -144,9 +144,9 @@ test('collector tracks per-symbol staleness, serves cached snapshot on upstream 
   assert.equal(view.stale, false);
   assert.equal(view.upstreamOk, true);
   assert.equal(view.staleCount, 1); // SEKTRY is 300s old
-  assert.equal(view.prices.HAS.stale, false);
+  assert.equal(view.prices.GRAM.stale, false);
   assert.equal(view.prices.SEKTRY.stale, true);
-  assert.equal(view.prices.HAS.multiplier, 1.005);
+  assert.equal(view.prices.GRAM.multiplier, 1.005);
   assert.equal(view.prices.CEYREK.multiplier, 1.01);
   assert.equal(view.prices.CEYREK.rawBuy, 9857);
   assert.equal(view.prices.CEYREK.buy, 9955.57);
@@ -159,14 +159,14 @@ test('collector tracks per-symbol staleness, serves cached snapshot on upstream 
   assert.equal(degraded.stale, true);
   assert.equal(degraded.upstreamOk, false);
   assert.equal(degraded.lastError, 'upstream unreachable');
-  assert.equal(degraded.prices.HAS.rawBuy, 6083.24);
+  assert.equal(degraded.prices.GRAM.rawBuy, 6083.24);
   assert.equal(degraded.fetchAgeMs, 5000);
 
   // Even without another poll, advancing time past staleAfterMs marks every quote stale dynamically
   nowMs += 90_000;
   const aged = collector.getSnapshot();
-  assert.equal(aged.prices.HAS.stale, true);
-  assert.equal(aged.staleCount, 3);
+  assert.equal(aged.prices.GRAM.stale, true);
+  assert.equal(aged.staleCount, 4);
 
   // Recovery clears error and restores fresh status
   shouldFail = false;
@@ -175,7 +175,7 @@ test('collector tracks per-symbol staleness, serves cached snapshot on upstream 
   assert.equal(recovered.upstreamOk, true);
   assert.equal(recovered.lastError, null);
   assert.equal(recovered.stale, false);
-  assert.equal(recovered.prices.HAS.stale, false);
+  assert.equal(recovered.prices.GRAM.stale, false);
 });
 
 test('REST endpoints, optional API key, and WebSocket /stream work end-to-end', async t => {
@@ -184,14 +184,14 @@ test('REST endpoints, optional API key, and WebSocket /stream work end-to-end', 
   let failUpstream = false;
 
   const source = {
-    name: 'anlik',
+    name: 'doviz',
     async fetchSnapshot() {
       if (failUpstream) throw new Error('network down');
       priceStep++;
       return makeSnapshot({
         fetchedAtMs: nowMs,
-        hasBuy: 6080 + priceStep,
-        hasSell: 6120 + priceStep,
+        gramBuy: 6080 + priceStep,
+        gramSell: 6120 + priceStep,
       });
     },
   };
@@ -233,18 +233,18 @@ test('REST endpoints, optional API key, and WebSocket /stream work end-to-end', 
   const pricesRes = await fetch(`${base}/prices`, { headers: authHeaders });
   assert.equal(pricesRes.status, 200);
   const pricesBody = await pricesRes.json();
-  assert.equal(pricesBody.count, 3);
+  assert.equal(pricesBody.count, 4);
   assert.equal(pricesBody.stale, false);
-  assert.equal(pricesBody.prices.HAS.rawBuy, 6081);
-  assert.equal(pricesBody.prices.HAS.buy, 6111.405);
+  assert.equal(pricesBody.prices.GRAM.rawBuy, 6081);
+  assert.equal(pricesBody.prices.GRAM.buy, 6111.405);
   assert.equal(pricesBody.prices.CEYREK.multiplier, 1.01);
 
   // GET /prices/:symbol (exact + case-insensitive + 404 + 400 + 405)
-  const singleRes = await fetch(`${base}/prices/has`, { headers: authHeaders });
+  const singleRes = await fetch(`${base}/prices/gram`, { headers: authHeaders });
   assert.equal(singleRes.status, 200);
   const singleBody = await singleRes.json();
-  assert.equal(singleBody.price.symbol, 'HAS');
-  assert.equal(singleBody.price.source, 'anlik');
+  assert.equal(singleBody.price.symbol, 'GRAM');
+  assert.equal(singleBody.price.source, 'doviz');
   assert.equal(singleBody.fallback, false);
   assert.equal(singleBody.stale, false);
 
@@ -273,13 +273,13 @@ test('REST endpoints, optional API key, and WebSocket /stream work end-to-end', 
   ws.on('message', data => messages.push(JSON.parse(data.toString())));
   await once(ws, 'message');
   assert.equal(messages[0].type, 'snapshot');
-  assert.equal(messages[0].prices.HAS.rawBuy, 6081);
+  assert.equal(messages[0].prices.GRAM.rawBuy, 6081);
 
   nowMs += 3000;
   const nextMsg = once(ws, 'message');
   await collector.pollOnce();
   await nextMsg;
-  assert.equal(messages[1].prices.HAS.rawBuy, 6082);
+  assert.equal(messages[1].prices.GRAM.rawBuy, 6082);
 
   failUpstream = true;
   nowMs += 3000;
