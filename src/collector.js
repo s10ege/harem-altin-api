@@ -212,6 +212,7 @@ export function createCollector({
       const kept = unchanged && item.providerTimestampMs - first.providerTimestampMs > HALF_DAY_MS
         ? { ...item, providerTimestamp: first.providerTimestamp, providerTimestampMs: first.providerTimestampMs }
         : item;
+      // A row briefly ahead of the page clock resolves to the previous day; storing that would pin it there.
       if (!first || kept.providerTimestampMs >= first.providerTimestampMs) dated.set(item.symbol, kept);
       return kept;
     });
