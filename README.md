@@ -13,7 +13,7 @@ Run on a VPS, home server or laptop with Docker or Node.js 22+. Prices come from
 - Global and per-symbol multipliers for your own pricing.
 - Provider timestamps and `stale` flags; last prices survive upstream outages.
 - Automatic fallback to a backup source, with a `source` tag on every quote.
-- Optional GitHub issue alert when quotes stay stale or on the fallback source.
+- Optional GitHub issue alert when quotes stay stale, stay on the fallback source, or GRAM deviates from a second opinion.
 - One lightweight collector, no browser, account or subscription.
 
 ### Quickstart
