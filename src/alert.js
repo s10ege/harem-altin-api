@@ -1,7 +1,6 @@
 export const ALERT_AFTER_MS = 10 * 60 * 1000;
 export const ALERT_CHECK_INTERVAL_MS = 30 * 1000;
 export const ALERT_TITLE = 'Harem Altin API: Quote Alert';
-const LEGACY_TITLE = 'Harem Altin API: Quotes are Stale or on a Fallback Source';
 
 const API_BASE = 'https://api.github.com';
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -15,13 +14,15 @@ export function validateRepo(repo) {
 
 function describeProblem(health, reasons, deviationEvidence) {
   const parts = [];
-  if (reasons.has('fallback')) {
+  if (reasons.includes('fallback')) {
     parts.push(`Serving Quotes from Fallback Source \`${health.source}\`; primary Source problem: ${health.primaryError ?? 'unknown'}.`);
   }
-  if (reasons.has('stale')) {
+  if (reasons.includes('stale')) {
     parts.push(`Quotes are Stale (last fetch ${health.fetchedAt ?? 'never'}, last error: ${health.lastError ?? 'none'}).`);
   }
-  if (reasons.has('deviation')) {
+  if (reasons.includes('deviation') && !deviationEvidence) {
+    parts.push('GRAM differed by more than 0.5% of Doviz before a restart; no new comparison is available yet.');
+  } else if (reasons.includes('deviation')) {
     const { quote, doviz } = deviationEvidence;
     parts.push(`GRAM differs by more than 0.5% of Doviz (buy compared with buy, sell with sell, before multipliers).\n`
       + `doviz.com: buy ${doviz.buy}, sell ${doviz.sell}; Quote time ${doviz.providerTimestamp ?? 'unknown'}, read ${doviz.fetchedAt}.\n`
@@ -52,9 +53,8 @@ export function createAlert({
   validateRepo(repo);
 
   const reasons = new Map();
-  let reportedReasons = '';
+  let reportedReasons = [];
   let openIssue = null;
-  let staleIssue = false;
   let deviationEvidence = null;
   let adopted = false;
   let timer = null;
@@ -83,45 +83,49 @@ export function createAlert({
 
   // After a restart an issue from the previous run may still be open: reuse it instead of opening a duplicate.
   async function adoptExistingIssue() {
-    if (adopted) return;
     const issues = await github('GET', '/issues?state=open&per_page=100');
-    const issue = issues.find(issue => !issue.pull_request
-      && [ALERT_TITLE, LEGACY_TITLE].includes(issue.title));
+    const issue = issues.find(issue => !issue.pull_request && issue.title === ALERT_TITLE);
     openIssue = issue?.number ?? null;
-    staleIssue = Boolean(issue && (/^stale: since /m.test(issue.body ?? '')
-      || (issue.title === LEGACY_TITLE && /Quotes are Stale/.test(issue.body ?? ''))));
+    for (const [, reason, since] of (issue?.body ?? '').matchAll(/^(fallback|stale|deviation): since (\d{4}-\d\d-\d\dT[\d:.]+Z)$/gm)) {
+      reportedReasons.push(reason);
+      reasons.set(reason, Date.parse(since));
+    }
     adopted = true;
   }
 
-  async function evaluate() {
-    const health = collector.getHealth();
-    const nowMs = now();
-    await adoptExistingIssue();
+  function trackReasons(health, nowMs) {
     const opinion = health.secondOpinion;
-    if (opinion?.deviating === true) deviationEvidence = opinion;
     const active = {
       fallback: health.fallback,
-      stale: health.stale && (!opinion?.marketClosed || staleIssue),
+      stale: health.stale && !(opinion?.marketClosed && health.upstreamOk),
       // Losing the comparison cannot open an issue, but an existing deviation
       // issue waits for agreement rather than treating an unreadable page as recovery.
       deviation: opinion?.deviating === true || (opinion?.deviating === null
-        && openIssue !== null && reasons.has('deviation')),
+        && reportedReasons.includes('deviation') && reasons.has('deviation')),
     };
     for (const [reason, present] of Object.entries(active)) {
       if (!present) reasons.delete(reason);
       else if (!reasons.has(reason)) reasons.set(reason, nowMs);
     }
+    return Object.keys(active).filter(reason => nowMs - reasons.get(reason) > alertAfterMs);
+  }
 
-    if (reasons.size > 0) {
-      if (![...reasons.values()].some(since => nowMs - since > alertAfterMs)) return;
-      const signature = [...reasons.keys()].join(',');
-      const body = `Quote alert reasons:\n\n${[...reasons].map(([reason, since]) => `${reason}: since ${new Date(since).toISOString()}`).join('\n')}\n\n${describeProblem(health, reasons, deviationEvidence)}\n\nThis issue closes automatically when no alert reason remains.`;
+  async function evaluate() {
+    const health = collector.getHealth();
+    const nowMs = now();
+    if (health.secondOpinion?.deviating === true) deviationEvidence = health.secondOpinion;
+    let mature = trackReasons(health, nowMs);
+    if (!adopted) {
+      await adoptExistingIssue();
+      mature = trackReasons(health, nowMs);
+    }
+
+    if (mature.length > 0) {
+      if (openIssue !== null && mature.join() === reportedReasons.join()) return;
+      const body = `Quote alert reasons:\n\n${mature.map(reason => `${reason}: since ${new Date(reasons.get(reason)).toISOString()}`).join('\n')}\n\n${describeProblem(health, mature, deviationEvidence)}\n\nThis issue closes automatically when no alert reason remains.`;
       if (openIssue !== null) {
-        if (reportedReasons !== signature) {
-          await github('PATCH', `/issues/${openIssue}`, { title: ALERT_TITLE, body });
-          reportedReasons = signature;
-          staleIssue = reasons.has('stale');
-        }
+        await github('PATCH', `/issues/${openIssue}`, { body });
+        reportedReasons = mature;
         return;
       }
       const issue = await github('POST', '/issues', {
@@ -129,8 +133,7 @@ export function createAlert({
         body,
       });
       openIssue = issue.number;
-      reportedReasons = signature;
-      staleIssue = reasons.has('stale');
+      reportedReasons = mature;
       log(`[alert] Opened issue #${openIssue}`);
       return;
     }
@@ -139,8 +142,7 @@ export function createAlert({
     const number = openIssue;
     await github('PATCH', `/issues/${number}`, { state: 'closed', state_reason: 'completed' });
     openIssue = null;
-    staleIssue = false;
-    reportedReasons = '';
+    reportedReasons = [];
     log(`[alert] Closed issue #${number}`);
   }
 

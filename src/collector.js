@@ -1,6 +1,7 @@
 import { applyMultiplierToQuote } from './multiplier.js';
 import { calculateHas } from './has.js';
 
+export const STALE_AFTER_MS = 5 * 60 * 1000;
 const HALF_DAY_MS = 12 * 60 * 60 * 1000;
 const PROOF_MS = 30 * 60 * 1000;
 const EXCLUDED = new Set(['HAS', 'ATA5', 'ATA5_ESKI']);
@@ -10,7 +11,7 @@ export function createCollector({
   multiplier = 1,
   symbolMultipliers = {},
   pollIntervalMs = 3000,
-  staleAfterMs = 300000,
+  staleAfterMs = STALE_AFTER_MS,
   maxBackoffMs = 30000,
   secondOpinion = null,
   now = Date.now,

@@ -1,4 +1,5 @@
 import { SECOND_OPINION_INTERVAL_MS, SECOND_OPINION_TIMEOUT_MS } from './sources/canli.js';
+import { STALE_AFTER_MS } from './collector.js';
 
 const CLOSE_ALLOWANCE_MS = 60 * 60 * 1000;
 
@@ -77,6 +78,7 @@ export function createSecondOpinion({ reader, getDovizQuote, now = Date.now, log
       available,
       deviating: available ? comparison?.deviating ?? null : null,
       marketClosed: available && unchanged && doviz?.providerTimestampMs != null
+        && at - doviz.fetchedAtMs <= STALE_AFTER_MS
         && quote.fetchedAtMs > doviz.providerTimestampMs
         && (movementAfterMs === null || movementAfterMs <= doviz.providerTimestampMs + CLOSE_ALLOWANCE_MS),
     };

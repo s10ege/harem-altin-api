@@ -101,21 +101,18 @@ test('an issue left open by a previous run is reused and closed, not duplicated'
   const existing = [
     { number: 7, title: 'Something else' },
     { number: 8, title: ALERT_TITLE, pull_request: {} },
-    { number: 9, title: ALERT_TITLE },
+    { number: 9, title: ALERT_TITLE, body: 'Quote alert reasons:\n\nfallback: since 2026-12-17T11:00:00.000Z\n' },
   ];
   const { clock, state, github, alert } = setup({ existing, health: { fallback: true, source: 'doviz' } });
 
   await alert.tick();
   clock.nowMs += 11 * MIN;
   await alert.tick();
-  assert.deepEqual(writes(github.calls), ['PATCH /repos/owner/repo/issues/9']);
+  assert.deepEqual(writes(github.calls), []);
 
   state.health = { fallback: false, stale: false, source: 'anlik' };
   await alert.tick();
-  assert.deepEqual(writes(github.calls), [
-    'PATCH /repos/owner/repo/issues/9',
-    'PATCH /repos/owner/repo/issues/9',
-  ]);
+  assert.deepEqual(writes(github.calls), ['PATCH /repos/owner/repo/issues/9']);
   assert.equal(github.calls.at(-1).body.state, 'closed');
 });
 
@@ -135,7 +132,7 @@ test('Stale and Fallback have independent ten-minute delays', async () => {
 
 test('closed-market proof only suppresses Stale, never Fallback', async () => {
   const { clock, github, alert } = setup({ health: {
-    stale: true, fallback: true, source: 'anlik', secondOpinion: { marketClosed: true, deviating: false },
+    stale: true, upstreamOk: true, fallback: true, source: 'anlik', secondOpinion: { marketClosed: true, deviating: false },
   } });
   await alert.tick();
   clock.nowMs += 11 * MIN;
@@ -145,28 +142,51 @@ test('closed-market proof only suppresses Stale, never Fallback', async () => {
   assert.doesNotMatch(body, /stale: since/);
 });
 
-test('a legacy alert issue is reused after restart', async () => {
-  const { github, alert } = setup({ existing: [{ number: 12, title: 'Harem Altin API: Quotes are Stale or on a Fallback Source' }] });
-  await alert.tick();
-  assert.deepEqual(writes(github.calls), ['PATCH /repos/owner/repo/issues/12']);
-  assert.equal(github.calls.at(-1).body.state, 'closed');
-});
-
-test('one issue stays open while another reason remains, without borrowing its elapsed time', async () => {
+test('only mature reasons enter an issue or keep it open', async () => {
   const { clock, state, github, alert } = setup({ health: { stale: true } });
   await alert.tick();
   clock.nowMs += 11 * MIN;
+  state.health = { stale: true, fallback: true, source: 'anlik' };
   await alert.tick();
-  state.health = { stale: false, fallback: true, source: 'anlik' };
-  await alert.tick();
-  assert.equal(writes(github.calls).length, 1);
+  assert.match(github.calls.at(-1).body.body, /stale: since/);
+  assert.doesNotMatch(github.calls.at(-1).body.body, /fallback|Fallback/);
   clock.nowMs += 11 * MIN;
   await alert.tick();
-  assert.equal(github.calls.at(-1).body.state, undefined, 'existing issue is updated, not closed or duplicated');
-  assert.match(github.calls.at(-1).body.body, /fallback: since/);
-  state.health = { stale: false, fallback: false };
+  assert.match(github.calls.at(-1).body.body, /fallback: since/, 'joins after its own ten minutes');
+  state.health = { stale: false, fallback: true, source: 'anlik' };
   await alert.tick();
-  assert.equal(github.calls.at(-1).body.state, 'closed');
+  assert.doesNotMatch(github.calls.at(-1).body.body, /stale: since/);
+  state.health = { stale: true, fallback: false };
+  await alert.tick();
+  assert.equal(github.calls.at(-1).body.state, 'closed', 'a young reason alone does not keep the issue open');
+  clock.nowMs += 10 * MIN;
+  await alert.tick();
+  assert.equal(writes(github.calls).length, 4);
+  clock.nowMs += 1000;
+  await alert.tick();
+  assert.equal(github.calls.at(-1).method, 'POST');
+});
+
+test('delays run while GitHub is unreachable after startup', async () => {
+  const clock = { nowMs: Date.parse('2026-12-17T12:00:00.000Z') };
+  let failing = true;
+  const methods = [];
+  const alert = createAlert({
+    collector: { getHealth: () => ({ fallback: false, stale: true }) },
+    token: 'ghp_test',
+    repo: 'owner/repo',
+    fetchImpl: async (_url, init) => {
+      methods.push(init.method);
+      if (failing) throw new Error('unreachable');
+      return { ok: true, json: async () => init.method === 'GET' ? [] : { number: 1 } };
+    },
+    now: () => clock.nowMs,
+  });
+  await alert.tick();
+  clock.nowMs += 20 * MIN;
+  failing = false;
+  await alert.tick();
+  assert.deepEqual(methods, ['GET', 'GET', 'POST']);
 });
 
 test('a failing GitHub call is reported and retried on the next check', async () => {
@@ -221,27 +241,33 @@ test('a malformed repo is rejected', () => {
   assert.throws(() => createAlert({ collector: {}, token: 'x', repo: 'not-a-repo' }), /owner\/name/);
 });
 
-test('stillness cannot close an issue already opened for Stale quotes', async () => {
-  const { clock, state, github, alert } = setup({ health: { stale: true } });
-  await alert.tick();
-  clock.nowMs += 11 * MIN;
-  await alert.tick();
-  state.health.secondOpinion = { marketClosed: true, deviating: false };
-  await alert.tick();
-  assert.equal(writes(github.calls).length, 1, 'stillness keeps the existing stale issue open');
-  state.health.stale = false;
-  await alert.tick();
-  assert.equal(github.calls.at(-1).body.state, 'closed', 'fresh quotes clear the stale reason');
-});
-
-test('stillness cannot close an adopted stale issue after restart', async () => {
+test('stillness closes a Stale issue, including one adopted after restart', async () => {
   const { state, github, alert } = setup({
-    existing: [{ number: 15, title: ALERT_TITLE, body: 'stale: since 2026-12-17T10:00:00Z' }],
-    health: { stale: true, secondOpinion: { marketClosed: true, deviating: false } },
+    existing: [{ number: 15, title: ALERT_TITLE, body: 'stale: since 2026-12-17T10:00:00.000Z' }],
+    health: { stale: true, upstreamOk: true, secondOpinion: { marketClosed: false, deviating: null } },
   });
   await alert.tick();
   assert.deepEqual(writes(github.calls), []);
-  state.health.stale = false;
+  state.health.secondOpinion = { marketClosed: true, deviating: false };
+  await alert.tick();
+  assert.equal(github.calls.at(-1).body.state, 'closed');
+});
+
+test('an adopted deviation issue waits for confirmed agreement, also when another reason joins', async () => {
+  const { clock, state, github, alert } = setup({
+    existing: [{ number: 16, title: ALERT_TITLE, body: 'deviation: since 2026-12-17T10:00:00.000Z' }],
+    health: { secondOpinion: { marketClosed: false, deviating: null } },
+  });
+  await alert.tick();
+  assert.deepEqual(writes(github.calls), []);
+  state.health.fallback = true;
+  await alert.tick();
+  clock.nowMs += 11 * MIN;
+  await alert.tick();
+  assert.match(github.calls.at(-1).body.body, /fallback: since/);
+  assert.match(github.calls.at(-1).body.body, /deviation: since 2026-12-17T10:00:00.000Z/);
+  state.health.fallback = false;
+  state.health.secondOpinion.deviating = false;
   await alert.tick();
   assert.equal(github.calls.at(-1).body.state, 'closed');
 });

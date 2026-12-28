@@ -16,7 +16,7 @@ const secondPage = (buy, sell) => canliPage.replace('5951.58', buy).replace('606
 const primaryPage = (buy, sell) => dovizPage.replace('5.978,97', buy).replace('6.060,46', sell);
 
 function setup({ at = START, staleAfterMs = 86400000, multiplier = 1 } = {}) {
-  const state = { at, buy: '100', sell: '200', primaryBuy: '100,00', primarySell: '200,00', fail: false };
+  const state = { at, buy: '100', sell: '200', primaryBuy: '100,00', primarySell: '200,00', fail: false, primaryFail: false };
   const logs = [];
   const writes = [];
   let pageRequests = 0;
@@ -33,7 +33,10 @@ function setup({ at = START, staleAfterMs = 86400000, multiplier = 1 } = {}) {
   const secondOpinion = createSecondOpinion({ reader, getDovizQuote: () => collector.getDovizGram(), now: () => state.at, log: m => logs.push(m) });
   const source = createDovizSource({
     now: () => state.at,
-    fetchImpl: async url => ({ ok: true, text: async () => url.includes('altin.doviz.com') ? primaryPage(state.primaryBuy, state.primarySell) : '' }),
+    fetchImpl: async url => {
+      if (state.primaryFail) throw new Error('doviz.com unreachable');
+      return { ok: true, text: async () => url.includes('altin.doviz.com') ? primaryPage(state.primaryBuy, state.primarySell) : '' };
+    },
   });
   const collector = createCollector({ sources: [source], secondOpinion, staleAfterMs, multiplier, now: () => state.at });
   const alert = createAlert({
@@ -299,7 +302,7 @@ test('reader limits the request and rejects HTTP errors without following redire
   assert.ok(quote.fetchedAtMs >= before && quote.fetchedAtMs <= Date.now());
 });
 
-test('offset readings and a twenty-minute later close stay silent through the weekend, but Monday movement alarms', async () => {
+test('a twenty-minute later close opens at most one issue that closes itself, then the weekend is silent until Monday movement', async () => {
   const s = setup({ at: Date.parse('2026-12-25T14:22:00Z'), staleAfterMs: 5 * MIN });
   const observations = [
     ['2026-12-25T14:22:00Z', '99.8'],
@@ -330,35 +333,65 @@ test('offset readings and a twenty-minute later close stay silent through the we
       return { ok: true, json: async () => init.method === 'GET' ? [] : { number: 1 } };
     },
   });
+  // The alert checks every 30 seconds until the next five-minute reading.
   async function observe(at, buy) {
     s.state.at = Date.parse(at);
     s.state.buy = buy;
     await referenceCollector.pollOnce();
     await secondOpinion.pollOnce();
     await alert.tick();
+    for (let i = 1; i < 10; i++) {
+      s.state.at += MIN / 2;
+      await alert.tick();
+    }
   }
-  // First exercise close-offset movement without an accumulated stale delay.
   for (const [at, buy] of observations) {
     await observe(at, buy);
     if (at === '2026-12-25T14:32:00Z') assert.equal(secondOpinion.getStatus().marketClosed, false, 'different consecutive readings are not stillness');
   }
   assert.equal(secondOpinion.getStatus().marketClosed, true, 'late close within an hour is allowed once readings agree');
-  // Check every five minutes across the weekend rather than jumping over expired evidence.
-  assert.deepEqual(writes, []);
-  for (let at = s.state.at + 5 * MIN; at <= Date.parse('2026-12-28T08:02:00Z'); at += 5 * MIN) {
+  assert.equal(writes.length, 2);
+  assert.match(writes[0].body, /stale: since/);
+  assert.equal(writes[1].state, 'closed');
+  for (let at = Date.parse('2026-12-25T14:57:00Z'); at <= Date.parse('2026-12-28T08:02:00Z'); at += 5 * MIN) {
     await observe(new Date(at).toISOString(), '100.3');
     assert.equal(secondOpinion.getStatus().marketClosed, true);
   }
-  assert.deepEqual(writes, []);
+  assert.equal(writes.length, 2, 'silent for the rest of the weekend');
   await observe('2026-12-28T08:07:00Z', '100.4');
   assert.equal(secondOpinion.getStatus().marketClosed, false);
   await observe('2026-12-28T08:12:00Z', '100.4');
   assert.equal(secondOpinion.getStatus().marketClosed, false, 'proven Monday movement survives later stillness');
+  assert.equal(writes.length, 2);
   await observe('2026-12-28T08:17:00Z', '100.4');
-  assert.deepEqual(writes, []);
+  assert.equal(writes.length, 3);
+});
+
+test('a failing doviz.com alarms after ten minutes at a closed market', async () => {
+  const s = setup({ at: START + 86400000, staleAfterMs: 5 * MIN });
+  await s.sample();
+  await s.sample(5);
+  await s.sample(5);
+  assert.equal(s.secondOpinion.getStatus().marketClosed, true);
+  s.state.primaryFail = true;
+  await s.sample(5);
+  await s.sample(5);
+  await s.sample(5);
+  assert.deepEqual(s.writes, [], 'exactly ten minutes is not enough');
+  await s.sample(0.01);
+  assert.equal(s.writes.length, 1);
+  assert.match(s.writes[0].body.body, /last error: Doviz upstream request failed/);
+});
+
+test('stillness does not count once the last doviz.com read is older than five minutes', async () => {
+  const s = setup({ at: START + 86400000, staleAfterMs: 5 * MIN });
+  await s.sample();
+  await s.sample(5);
+  s.state.at += 5 * MIN;
+  await s.secondOpinion.pollOnce();
+  assert.equal(s.secondOpinion.getStatus().marketClosed, true);
   s.state.at++;
-  await alert.tick();
-  assert.equal(writes.length, 1);
+  assert.equal(s.secondOpinion.getStatus().marketClosed, false);
 });
 
 test('comparison is captured with the reference at reading time and survives primary movement until the next reading', async () => {
