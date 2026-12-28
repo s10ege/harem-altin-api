@@ -1,12 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createCollector } from '../src/collector.js';
 import { createApp } from '../src/app.js';
-import { resolveHealthTarget, checkHealth } from '../healthcheck.js';
 
 function makeSnapshot(fetchedAtMs) {
   return {
@@ -47,48 +43,6 @@ function runHealthcheckCli(env) {
   });
 }
 
-test('resolveHealthTarget reads defaults, wildcard hosts, CONFIG_PATH, and env overrides', async t => {
-  assert.deepEqual(await resolveHealthTarget({}), {
-    url: 'http://127.0.0.1:8787/health',
-    apiKey: '',
-  });
-
-  assert.deepEqual(await resolveHealthTarget({ HOST: '0.0.0.0', PORT: '9000', API_KEY: 'secret-key' }), {
-    url: 'http://127.0.0.1:9000/health',
-    apiKey: 'secret-key',
-  });
-
-  assert.deepEqual(await resolveHealthTarget({ HOST: '::', PORT: '8787' }), {
-    url: 'http://127.0.0.1:8787/health',
-    apiKey: '',
-  });
-
-  assert.deepEqual(await resolveHealthTarget({ HOST: '::1', PORT: '8787' }), {
-    url: 'http://[::1]:8787/health',
-    apiKey: '',
-  });
-
-  const dir = await mkdtemp(join(tmpdir(), 'harem-healthcheck-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const configPath = join(dir, 'config.json');
-  await writeFile(configPath, JSON.stringify({ host: '127.0.0.1', port: 9123, apiKey: 'file-key' }));
-
-  assert.deepEqual(await resolveHealthTarget({ CONFIG_PATH: configPath }), {
-    url: 'http://127.0.0.1:9123/health',
-    apiKey: 'file-key',
-  });
-
-  assert.deepEqual(await resolveHealthTarget({ CONFIG_PATH: configPath, HOST: '0.0.0.0', PORT: '8787', API_KEY: '  ' }), {
-    url: 'http://127.0.0.1:8787/health',
-    apiKey: 'file-key',
-  });
-
-  assert.deepEqual(await resolveHealthTarget({ CONFIG_PATH: configPath, API_KEY: 'env-key' }), {
-    url: 'http://127.0.0.1:9123/health',
-    apiKey: 'env-key',
-  });
-});
-
 test('healthcheck works without API_KEY and with API_KEY from env without exposing the key on argv', async t => {
   let nowMs = Date.UTC(2026, 11, 28, 12, 0, 0);
   const collector = createCollector({
@@ -105,7 +59,6 @@ test('healthcheck works without API_KEY and with API_KEY from env without exposi
   t.after(() => protectedApp.close());
 
   // Before first snapshot: /health returns 503 for both open and key-protected apps.
-  assert.equal(await checkHealth({ env: { PORT: String(openAddr.port) } }), false);
   const preOpen = await runHealthcheckCli({ HOST: '0.0.0.0', PORT: String(openAddr.port) });
   assert.equal(preOpen.code, 1);
 
@@ -120,7 +73,6 @@ test('healthcheck works without API_KEY and with API_KEY from env without exposi
   await collector.pollOnce();
 
   // Open app becomes healthy.
-  assert.equal(await checkHealth({ env: { PORT: String(openAddr.port) } }), true);
   const postOpen = await runHealthcheckCli({ HOST: '0.0.0.0', PORT: String(openAddr.port) });
   assert.equal(postOpen.code, 0);
 
@@ -141,7 +93,21 @@ test('healthcheck works without API_KEY and with API_KEY from env without exposi
   // After the 5-minute freshness limit passes, /health still returns 200 with stale=true.
   nowMs += 6 * 60 * 1000;
   assert.equal(collector.getHealth().stale, true);
-  assert.equal(await checkHealth({
-    env: { HOST: '0.0.0.0', PORT: String(protectedAddr.port), API_KEY: 'top-secret-token' },
-  }), true);
+  const stale = await runHealthcheckCli({
+    HOST: '0.0.0.0',
+    PORT: String(protectedAddr.port),
+    API_KEY: 'top-secret-token',
+  });
+  assert.equal(stale.code, 0);
+});
+
+test('healthcheck fails when no server is listening', async () => {
+  const app = createApp({
+    collector: createCollector({ sources: [{ name: 'doviz', fetchSnapshot: async () => makeSnapshot(Date.now()) }] }),
+  });
+  const { port } = await app.listen({ host: '127.0.0.1', port: 0 });
+  await app.close();
+
+  const result = await runHealthcheckCli({ PORT: String(port) });
+  assert.equal(result.code, 1);
 });

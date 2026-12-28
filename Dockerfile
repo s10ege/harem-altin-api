@@ -1,7 +1,6 @@
 FROM node:22-alpine
 
-LABEL org.opencontainers.image.source="https://github.com/s10ege/harem-altin-api" \
-      org.opencontainers.image.licenses="MIT"
+LABEL org.opencontainers.image.source="https://github.com/s10ege/harem-altin-api"
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

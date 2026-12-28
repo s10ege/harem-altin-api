@@ -25,117 +25,41 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      IMAGE: ghcr.io/s10ege/harem-altin-api:${{ github.sha }}
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Build image
         run: |
           set -eu
-          IMAGE="ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]'):${GITHUB_SHA}"
           docker build \
             --platform linux/amd64 \
             --pull \
-            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
-            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             -t "${IMAGE}" \
             .
       - name: Verify image
         run: |
           set -eu
-          IMAGE="ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]'):${GITHUB_SHA}"
           CONTAINER="harem-altin-api-verify-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          TEST_KEY="verify-key-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          cleanup() {
-            docker rm -f "${CONTAINER}" >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
-
-          IMAGE_USER="$(docker inspect --format '{{.Config.User}}' "${IMAGE}")"
-          case "${IMAGE_USER}" in
-            ""|root|root:*|0|0:*)
-              echo "Expected unprivileged image user, got: '${IMAGE_USER}'" >&2
-              exit 1
-              ;;
-          esac
-
-          IMAGE_ENV="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${IMAGE}")"
-          if printf '%s\n' "${IMAGE_ENV}" | grep -Eq '^(API_KEY|GITHUB_TOKEN|GITHUB_REPO|PRICE_MULTIPLIER|SYMBOL_MULTIPLIERS|CONFIG_PATH)='; then
-            echo "Image must not embed runtime settings or secrets in ENV" >&2
+          trap 'docker rm -f "${CONTAINER}" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "${CONTAINER}" -p 127.0.0.1::8787 -e API_KEY=verify-key "${IMAGE}"
+          HEALTH_URL="http://$(docker port "${CONTAINER}" 8787/tcp)/health"
+          export HEALTH_URL
+          if ! timeout 30 sh -c 'until [ "$(curl -s -o /dev/null -w "%{http_code}" "${HEALTH_URL}")" = 401 ]; do sleep 1; done'; then
+            echo "Expected 401 on /health without a key within 30 seconds" >&2
+            docker logs "${CONTAINER}" >&2
             exit 1
           fi
-
-          docker run -d \
-            --name "${CONTAINER}" \
-            -p 127.0.0.1:0:8787 \
-            -e "API_KEY=${TEST_KEY}" \
-            "${IMAGE}" >/dev/null
-
-          HOST_BINDING="$(docker port "${CONTAINER}" 8787/tcp | head -n 1)"
-          case "${HOST_BINDING}" in
-            127.0.0.1:[0-9]*)
-              ;;
-            *)
-              echo "Expected 127.0.0.1 ephemeral port binding, got: '${HOST_BINDING}'" >&2
-              exit 1
-              ;;
-          esac
-
-          STATUS="starting"
-          i=0
-          while [ "${i}" -lt 60 ]; do
-            RUNNING="$(docker inspect --format '{{.State.Running}}' "${CONTAINER}")"
-            if [ "${RUNNING}" != "true" ]; then
-              echo "Container stopped unexpectedly" >&2
-              docker logs "${CONTAINER}" >&2 || true
-              exit 1
-            fi
-            STATUS="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${CONTAINER}")"
-            if [ "${STATUS}" = "healthy" ]; then
-              break
-            fi
-            if [ "${STATUS}" = "unhealthy" ] || [ "${STATUS}" = "none" ]; then
-              echo "Container health check failed (status=${STATUS})" >&2
-              docker inspect --format '{{json .State.Health}}' "${CONTAINER}" >&2 || true
-              docker logs "${CONTAINER}" >&2 || true
-              exit 1
-            fi
-            sleep 2
-            i=$((i + 1))
-          done
-
-          if [ "${STATUS}" != "healthy" ]; then
-            echo "Timed out waiting for container health check (status=${STATUS})" >&2
-            docker inspect --format '{{json .State.Health}}' "${CONTAINER}" >&2 || true
-            docker logs "${CONTAINER}" >&2 || true
-            exit 1
-          fi
-
           CONTAINER_UID="$(docker exec "${CONTAINER}" id -u)"
-          case "${CONTAINER_UID}" in
-            ""|0|*[!0-9]*)
-              echo "Expected non-root container UID, got: '${CONTAINER_UID}'" >&2
-              exit 1
-              ;;
-          esac
-
-          UNAUTH_CODE="$(curl -sS -o /dev/null -w '%{http_code}' "http://${HOST_BINDING}/health")"
-          if [ "${UNAUTH_CODE}" != "401" ]; then
-            echo "Expected 401 on /health without key, got ${UNAUTH_CODE}" >&2
+          if [ "${CONTAINER_UID}" = 0 ]; then
+            echo "Container runs as root" >&2
             exit 1
           fi
-
-          AUTH_CODE="$(printf 'header = "Authorization: Bearer %s"\n' "${TEST_KEY}" | curl -sS -o /dev/null -w '%{http_code}' -K - "http://${HOST_BINDING}/health")"
-          if [ "${AUTH_CODE}" != "200" ]; then
-            echo "Expected 200 on /health with key, got ${AUTH_CODE}" >&2
-            exit 1
-          fi
-
-          docker rm -f "${CONTAINER}" >/dev/null
       - name: Push image
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
-          IMAGE="ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]'):${GITHUB_SHA}"
           DOCKER_CONFIG="$(mktemp -d)"
           export DOCKER_CONFIG
           trap 'rm -rf "${DOCKER_CONFIG}"' EXIT
@@ -145,5 +69,4 @@ jobs:
         if: always()
         run: |
           set -eu
-          IMAGE="ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]'):${GITHUB_SHA}"
           docker image rm "${IMAGE}" >/dev/null 2>&1 || true

@@ -21,6 +21,7 @@ Run on a VPS, home server or laptop with Docker or Node.js 22+. Prices come from
 Run a prebuilt `linux/amd64` container image from GitHub Container Registry without cloning or building (published after tests pass on `main`, tagged by full commit SHA with no moving tag):
 
 ```sh
+echo 'API_KEY=<key>' > .env
 docker run -d --name harem-gold-api \
   --restart unless-stopped \
   --env-file .env \
@@ -131,6 +132,7 @@ Docker veya Node.js 22+ ile VPS, ev sunucusu ya da dizüstünde çalışır. Har
 Klonlama veya derleme yapmadan GitHub Container Registry'deki hazır `linux/amd64` konteyner imajını çalıştırın (`main` üzerindeki testler geçince tam commit SHA etiketiyle yayımlanır, hareketli etiket yoktur):
 
 ```sh
+echo 'API_KEY=<anahtar>' > .env
 docker run -d --name harem-gold-api \
   --restart unless-stopped \
   --env-file .env \
