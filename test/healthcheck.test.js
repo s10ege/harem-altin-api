@@ -10,17 +10,17 @@ import { resolveHealthTarget, checkHealth } from '../healthcheck.js';
 
 function makeSnapshot(fetchedAtMs) {
   return {
-    source: 'anlik',
-    upstreamSource: 'HA',
+    source: 'doviz',
+    upstreamSource: 'Doviz/Harem',
     fetchedAt: new Date(fetchedAtMs).toISOString(),
     fetchedAtMs,
     items: [
       {
-        symbol: 'HAS',
-        buy: 6083.24,
-        sell: 6120.49,
+        symbol: 'GRAM',
+        buy: 6052.82,
+        sell: 6144.97,
         percent: -0.31,
-        raw: { alis: '6083.24', satis: '6120.49', zaman: '12:00:00', percent: '-0.31' },
+        raw: { alis: '6.052,82', satis: '6.144,97', zaman: '12:00:00', percent: '-0.31' },
         providerTimestamp: new Date(fetchedAtMs - 1000).toISOString(),
         providerTimestampMs: fetchedAtMs - 1000,
         providerTimestampRaw: '12:00:00',
@@ -90,9 +90,9 @@ test('resolveHealthTarget reads defaults, wildcard hosts, CONFIG_PATH, and env o
 });
 
 test('healthcheck works without API_KEY and with API_KEY from env without exposing the key on argv', async t => {
-  const nowMs = Date.UTC(2026, 11, 28, 12, 0, 0);
+  let nowMs = Date.UTC(2026, 11, 28, 12, 0, 0);
   const collector = createCollector({
-    sources: [{ name: 'mock-source', fetchSnapshot: async () => makeSnapshot(nowMs) }],
+    sources: [{ name: 'doviz', fetchSnapshot: async () => makeSnapshot(nowMs) }],
     now: () => nowMs,
   });
 
@@ -137,4 +137,11 @@ test('healthcheck works without API_KEY and with API_KEY from env without exposi
   assert.equal(withKey.code, 0);
   assert.equal(withKey.stdout, '');
   assert.equal(withKey.stderr, '');
+
+  // After the 5-minute freshness limit passes, /health still returns 200 with stale=true.
+  nowMs += 6 * 60 * 1000;
+  assert.equal(collector.getHealth().stale, true);
+  assert.equal(await checkHealth({
+    env: { HOST: '0.0.0.0', PORT: String(protectedAddr.port), API_KEY: 'top-secret-token' },
+  }), true);
 });
