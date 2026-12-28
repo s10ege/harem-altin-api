@@ -147,7 +147,8 @@ export function createCollector({
       const candidate = counterparts.get(item.symbol);
       const retained = quotes.get(item.symbol);
       const counterpart = candidate && (!retained || !newer(retained, candidate)) ? candidate : null;
-      if (counterpart && !agrees(item, counterpart)) {
+      const comparison = counterpart ?? proofs.get(item.symbol)?.reference;
+      if (comparison && !agrees(item, comparison)) {
         proofs.delete(item.symbol);
         continue;
       }
