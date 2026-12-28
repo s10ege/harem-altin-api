@@ -18,7 +18,19 @@ Run on a VPS, home server or laptop with Docker or Node.js 22+. Prices come from
 
 ### Quickstart
 
-Clone the repo, then use Docker with the Compose plugin:
+Run a prebuilt `linux/amd64` container image from GitHub Container Registry without cloning or building (published after tests pass on `main`, tagged by full commit SHA with no moving tag):
+
+```sh
+docker run -d --name harem-gold-api \
+  --restart unless-stopped \
+  --env-file .env \
+  -p 127.0.0.1:8787:8787 \
+  ghcr.io/s10ege/harem-altin-api:<full-commit-sha>
+```
+
+The image contains no settings or secrets, runs as the unprivileged `node` user, and defines a `HEALTHCHECK` against `/health` that reads `API_KEY` (or `CONFIG_PATH`) from the container environment without placing a key on any command line.
+
+Or clone the repo and build locally with Docker Compose:
 
 ```sh
 git clone https://github.com/s10ege/harem-altin-api.git
@@ -113,7 +125,19 @@ Docker veya Node.js 22+ ile VPS, ev sunucusu ya da dizüstünde çalışır. Har
 
 ### Hızlı başlangıç
 
-Docker ve Compose eklentisiyle:
+Klonlama veya derleme yapmadan GitHub Container Registry'deki hazır `linux/amd64` konteyner imajını çalıştırın (`main` üzerindeki testler geçince tam commit SHA etiketiyle yayımlanır, hareketli etiket yoktur):
+
+```sh
+docker run -d --name harem-gold-api \
+  --restart unless-stopped \
+  --env-file .env \
+  -p 127.0.0.1:8787:8787 \
+  ghcr.io/s10ege/harem-altin-api:<tam-commit-sha>
+```
+
+İmaj hiçbir ayar veya gizli anahtar içermez, yetkisiz `node` kullanıcısıyla çalışır ve `/health` için anahtarı komut satırına yazmadan konteyner ortamından (`API_KEY` veya `CONFIG_PATH`) okuyan yerleşik bir `HEALTHCHECK` içerir.
+
+Ya da depoyu klonlayıp Docker ve Compose eklentisiyle yerel olarak derleyin:
 
 ```sh
 git clone https://github.com/s10ege/harem-altin-api.git
