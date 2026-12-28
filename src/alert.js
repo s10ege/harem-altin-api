@@ -46,8 +46,8 @@ export function createAlert({
   const enabled = Boolean(token && repo);
   if (!enabled) {
     log(token || repo
-      ? '[alert] Disabled: both GITHUB_TOKEN and GITHUB_REPO are required'
-      : '[alert] Disabled: set GITHUB_TOKEN and GITHUB_REPO to open a GitHub issue when Quotes stay Stale or on a Fallback Source');
+      ? '[alert] Disabled, with second-opinion requests: both GITHUB_TOKEN and GITHUB_REPO are required'
+      : '[alert] Disabled: set GITHUB_TOKEN and GITHUB_REPO to open a GitHub issue when Quotes stay Stale, on a Fallback Source or with GRAM deviation; second-opinion requests are off too');
     return { enabled, start() {}, stop() {}, tick: async () => {} };
   }
   validateRepo(repo);
