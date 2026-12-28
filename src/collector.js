@@ -212,7 +212,7 @@ export function createCollector({
       const kept = unchanged && item.providerTimestampMs - first.providerTimestampMs > HALF_DAY_MS
         ? { ...item, providerTimestamp: first.providerTimestamp, providerTimestampMs: first.providerTimestampMs }
         : item;
-      dated.set(item.symbol, kept);
+      if (!first || kept.providerTimestampMs >= first.providerTimestampMs) dated.set(item.symbol, kept);
       return kept;
     });
     return { ...snapshot, items };

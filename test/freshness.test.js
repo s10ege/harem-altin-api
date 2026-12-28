@@ -11,7 +11,7 @@ const NOON = Date.parse('2026-12-17T09:00:05Z');
 function doviz(clock, feed) {
   return createDovizSource({ now: () => clock.nowMs, fetchImpl: async () => ({ ok: true,
     text: async () => `<span>Son güncelleme: ${feed.date}, ${feed.stamp} · Kaynak: Harem</span>
-<tr><td data-socket-key="23-gram-altin" data-socket-attr="ts">${feed.stamp}</td>
+<tr><td data-socket-key="23-gram-altin" data-socket-attr="ts">${feed.row ?? feed.stamp}</td>
 <td data-socket-attr="bid">${feed.buy},00</td><td data-socket-attr="ask">6190,00</td></tr>`,
   }) });
 }
@@ -76,6 +76,45 @@ ${row(frozen, '17:25', 6100)}${row(moving, time, buy++)}`;
     const prices = await poll(28, '17:27');
     assert.equal(prices[moving].source, 'anlik');
     assert.equal(prices[frozen].source, 'doviz');
+  });
+}
+
+for (const [name, before, ahead, caughtUp] of [
+  ['at midday', ['17', '12:00'], ['17', '12:01', '17', '12:02'], ['17', '12:02']],
+  ['across midnight', ['17', '23:58'], ['17', '23:59', '18', '00:01'], ['18', '00:01']],
+]) {
+  test(`a row ahead of its page header ${name} is served once the header catches up`, async () => {
+    const at = (day, time, seconds) => Date.parse(`2026-12-${day}T${time}:${seconds}+03:00`);
+    const minute = ms => new Date(ms).toISOString().slice(0, 16);
+    const [headerDay, headerTime, rowDay, rowTime] = ahead;
+    const clock = { nowMs: at(...before, '30') };
+    const feed = { date: `${before[0]} Aralık 2026`, stamp: before[1], buy: 6100 };
+    const collector = createCollector({ sources: [doviz(clock, feed)], now: () => clock.nowMs });
+    async function poll() {
+      await collector.pollOnce();
+      return collector.getSnapshot().prices;
+    }
+    await poll();
+
+    clock.nowMs = at(rowDay, rowTime, '10');
+    Object.assign(feed, { date: `${headerDay} Aralık 2026`, stamp: headerTime, row: rowTime, buy: 6110 });
+    const waiting = await poll();
+    assert.equal(waiting.GRAM.buy, 6100);
+    assert.equal(minute(waiting.GRAM.providerTimestamp), minute(at(...before, '00')));
+
+    clock.nowMs = at(rowDay, rowTime, '40');
+    Object.assign(feed, { date: `${caughtUp[0]} Aralık 2026`, stamp: caughtUp[1] });
+    const current = await poll();
+    assert.equal(current.GRAM.buy, 6110);
+    assert.equal(current.GRAM.stale, false);
+    assert.equal(minute(current.GRAM.providerTimestamp), minute(at(rowDay, rowTime, '00')));
+    assert.equal(current.HAS.providerTimestamp, current.GRAM.providerTimestamp);
+
+    clock.nowMs += DAY;
+    feed.date = `${Number(caughtUp[0]) + 1} Aralık 2026`;
+    const frozen = await poll();
+    assert.equal(frozen.GRAM.providerTimestamp, current.GRAM.providerTimestamp);
+    assert.equal(frozen.GRAM.stale, true);
   });
 }
 
