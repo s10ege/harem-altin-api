@@ -62,7 +62,7 @@ Environment variables override JSON settings. For a file, use `node server.js --
 | `SYMBOL_MULTIPLIERS` | `symbolMultipliers` | `{}` | Overrides, e.g. `{"CEYREK":1.008}` |
 | `GITHUB_TOKEN` | `githubToken` | empty | Token that can write issues in `GITHUB_REPO`; enables the alert |
 | `GITHUB_REPO` | `githubRepo` | empty | Repo for alert issues, as `owner/name` |
-| `BIND_ADDRESS` / `BIND_PORT` | - | `127.0.0.1` / `8787` | Docker host address/port instead of `HOST`/`PORT` |
+| `BIND_ADDRESS` / `BIND_PORT` | - | `127.0.0.1` / `8787` | Docker Compose host address/port instead of `HOST`/`PORT`; with `docker run`, use `-p` |
 
 ### API
 
@@ -161,7 +161,7 @@ node server.js
 ### Ayarlar ve API
 
 Tüm ayarlar ve varsayılanlar [Configuration](#configuration) tablosundadır. Ortam değişkenleri JSON ayarlarından önceliklidir; dosya için `node server.js --config config.json` kullanın.
-Docker'da dış adres ve port `BIND_ADDRESS` / `BIND_PORT` ile ayarlanır; varsayılan `127.0.0.1:8787`.
+Docker Compose'da dış adres ve port `BIND_ADDRESS` / `BIND_PORT` ile ayarlanır; varsayılan `127.0.0.1:8787`. `docker run` ile `-p` kullanın.
 
 [API tablosu](#api): `/prices` tüm fiyatları, `/prices/:symbol` tek fiyatı, `/health` durumu sunar; `/stream` WebSocket üzerinden tam liste gönderir.
 `API_KEY` ayarlıysa tüm uç noktalar `Authorization: Bearer <anahtar>` ister; WebSocket için `?token=<anahtar>` da kullanılabilir.
