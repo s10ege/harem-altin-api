@@ -7,6 +7,7 @@ import { loadConfig } from '../src/config.js';
 const NOW_MS = Date.parse('2026-12-17T21:12:30.000Z');
 
 const GOLD_HTML = `
+<span class="gold-head__meta">Son güncelleme: 18 Aralık 2026, 00:12 · Kaynak: Harem</span>
 <table id="golds"><tbody>
 <tr><td><a href="https://altin.doviz.com/harem/gram-altin"><span class="gold-table__name">Gram Altın</span>
 <span class="gold-table__time" data-socket-key="23-gram-altin" data-socket-attr="ts">00:12</span></a></td>
@@ -25,6 +26,7 @@ const GOLD_HTML = `
 </tbody></table>`;
 
 const CURRENCY_HTML = `
+<span>Son güncelleme: 18 Aralık 2026, 00:09 · Kaynak: Harem</span>
 <table><tbody>
 <tr data-name="USD - Harem Amerikan Doları"><td><a href="https://kur.doviz.com/harem/amerikan-dolari"><div>USD</div></a></td>
 <td class="text-bold rate-val" >51,2610</td>
