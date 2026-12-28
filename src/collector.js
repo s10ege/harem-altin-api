@@ -53,9 +53,12 @@ export function createCollector({
     for (const [symbol, item] of backupQuotes) {
       if (proven(item, nowMs) && newer(item, selected.get(symbol))) selected.set(symbol, item);
     }
-    const fallback = [...selected.values()].some(item => item.source === 'anlik');
+    const fallbackSymbols = [...selected.values()].filter(item => item.source === 'anlik').map(item => item.symbol);
+    const fallback = fallbackSymbols.length > 0;
     const servingMeta = fallback ? backupMeta : meta;
-    const fetchAgeMs = Math.max(0, nowMs - servingMeta.fetchedAtMs);
+    const primaryServed = fallbackSymbols.length < selected.size;
+    const lastFetch = primaryServed && meta.fetchedAtMs > servingMeta.fetchedAtMs ? meta : servingMeta;
+    const fetchAgeMs = Math.max(0, nowMs - lastFetch.fetchedAtMs);
     if (selected.has('GRAM')) selected.set('HAS', calculateHas(selected.get('GRAM')));
 
     for (const rawItem of selected.values()) {
@@ -88,8 +91,10 @@ export function createCollector({
       source: fallback ? 'anlik' : meta.source,
       upstreamSource: servingMeta.upstreamSource,
       fallback,
-      primaryError,
-      fetchedAt: servingMeta.fetchedAt,
+      primaryError: primaryError ?? (fallback
+        ? `Quotes missing, Stale or older than the backup: ${fallbackSymbols.join(', ')}`
+        : null),
+      fetchedAt: lastFetch.fetchedAt,
       fetchAgeMs,
       stale,
       staleAfterMs,
@@ -105,7 +110,7 @@ export function createCollector({
     if (!view) return;
     if (view.fallback !== notifiedFallback) {
       log(view.fallback
-        ? `[collector] Fallback: serving Quotes from anlik (${primary.name}: ${primaryError})`
+        ? `[collector] Fallback: serving Quotes from anlik (${primary.name}: ${view.primaryError})`
         : `[collector] Recovered: serving Quotes from ${primary.name} again`);
       notifiedFallback = view.fallback;
     }
@@ -161,7 +166,6 @@ export function createCollector({
         || !reference.items.some(row => row.symbol === item.symbol);
       if (unavailable && newer(item, current) && newer(item, backupQuotes.get(item.symbol))) {
         backupQuotes.set(item.symbol, { ...item, source: snapshot.source });
-        backupMeta = snapshot;
       }
     }
   }
@@ -176,6 +180,7 @@ export function createCollector({
     void fetchFrom(src, controller.signal).then(snapshot => {
       if (controller.signal.aborted || generation !== startedIn) return;
       latest.set(src, snapshot);
+      backupMeta = snapshot;
       loggedErrors.delete(src);
       compareBackup(src);
       notify(buildSnapshotView());
@@ -194,13 +199,13 @@ export function createCollector({
     onError(error);
   }
 
-  // A time-only stamp is resolved against the clock on every poll, so an unchanged Quote would move to
+  // A time-only stamp is resolved against the clock or page date on every poll, so an unchanged Quote would move to
   // the next day once that time comes round again. It keeps the day it was first resolved to instead.
   // The first poll after a start has nothing to compare with and takes the Source's resolution.
   function keepFirstDate(src, snapshot) {
     const dated = datedQuotes.get(src);
     const items = snapshot.items.map(item => {
-      if (!/^\d{2}:\d{2}:\d{2}$/.test(item.providerTimestampRaw) || item.providerTimestampMs === null) return item;
+      if (item.providerTimestampRaw === null || item.providerTimestampMs === null) return item;
       const first = dated.get(item.symbol);
       const unchanged = first?.providerTimestampRaw === item.providerTimestampRaw
         && first.buy === item.buy && first.sell === item.sell;

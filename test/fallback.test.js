@@ -219,3 +219,34 @@ test('fallback HAS is derived from the accepted Anlik GRAM and inherits its time
   assert.equal(HAS.sell, 6045.82);
   assert.equal(HAS.calculated, true);
 });
+
+test('a partial Fallback reports its reason and the latest fetch of the served Sources', async () => {
+  const logs = [];
+  const { clock, primary, backup, collector, poll } = setup({ log: message => logs.push(message) });
+  await poll();
+  delete primary.prices.CEYREK;
+  clock.nowMs += MINUTE;
+  await poll();
+  assert.match(collector.getHealth().primaryError, /CEYREK/);
+  assert.doesNotMatch(collector.getHealth().primaryError, /GRAM/);
+  assert.match(logs[0], /CEYREK/);
+
+  async function sevenMinutes() {
+    for (let i = 0; i < 7; i++) {
+      clock.nowMs += MINUTE;
+      backup.ageMs += MINUTE;
+      await poll();
+    }
+    const view = collector.getSnapshot();
+    assert.equal(view.prices.CEYREK.source, 'anlik');
+    assert.equal(view.fetchAgeMs, 0);
+    assert.equal(view.fetchedAt, new Date(clock.nowMs).toISOString());
+    return view;
+  }
+  assert.equal((await sevenMinutes()).stale, false);
+  backup.fail = true;
+  assert.equal((await sevenMinutes()).stale, false);
+  backup.fail = false;
+  primary.fail = true;
+  await sevenMinutes();
+});
