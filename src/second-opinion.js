@@ -1,5 +1,7 @@
 import { SECOND_OPINION_INTERVAL_MS, SECOND_OPINION_TIMEOUT_MS } from './sources/canli.js';
 
+const CLOSE_ALLOWANCE_MS = 60 * 60 * 1000;
+
 // Compare decimal integers at a common scale: |second - Doviz| * 200 > Doviz.
 // No rounded percentage or binary floating point is used at the 0.5% boundary.
 function integers(a, b) {
@@ -20,8 +22,9 @@ function deviates(a, b) {
 
 export function createSecondOpinion({ reader, getDovizQuote, now = Date.now, log = () => {} }) {
   let quote = null;
-  let changedAtMs = null;
-  let observedTwice = false;
+  let movementAfterMs = null;
+  let unchanged = false;
+  let comparison = null;
   let unavailable = true;
   let loggedFailure = false;
   let timer = null;
@@ -37,10 +40,17 @@ export function createSecondOpinion({ reader, getDovizQuote, now = Date.now, log
       try {
         const next = await reader.read(requestController.signal);
         if (requestController.signal.aborted) return;
-        if (quote) {
-          observedTwice = true;
-          if (differs(next.buy, quote.buy) || differs(next.sell, quote.sell)) changedAtMs = next.fetchedAtMs;
-        }
+        unchanged = quote !== null && !differs(next.buy, quote.buy) && !differs(next.sell, quote.sell);
+        // A changed price moved sometime AFTER the preceding reading, not
+        // necessarily after Doviz's quote or at the time we first saw it.
+        if (quote && !unchanged) movementAfterMs = quote.fetchedAtMs;
+        const reference = getDovizQuote();
+        const comparable = reference !== null && reference.fetchedAtMs <= next.fetchedAtMs
+          && next.fetchedAtMs - reference.fetchedAtMs <= SECOND_OPINION_INTERVAL_MS;
+        comparison = comparable ? {
+          doviz: { ...reference },
+          deviating: deviates(next.buy, reference.buy) || deviates(next.sell, reference.sell),
+        } : null;
         quote = next;
         unavailable = false;
         loggedFailure = false;
@@ -61,17 +71,14 @@ export function createSecondOpinion({ reader, getDovizQuote, now = Date.now, log
     const doviz = getDovizQuote();
     const available = !unavailable && quote !== null
       && at - quote.fetchedAtMs <= SECOND_OPINION_INTERVAL_MS + SECOND_OPINION_TIMEOUT_MS;
-    const comparable = available && doviz !== null
-      && at - doviz.fetchedAtMs <= SECOND_OPINION_INTERVAL_MS
-      && Math.abs(doviz.fetchedAtMs - quote.fetchedAtMs) <= SECOND_OPINION_INTERVAL_MS;
     return {
       quote,
-      doviz,
+      doviz: comparison?.doviz ?? null,
       available,
-      deviating: comparable ? deviates(quote.buy, doviz.buy) || deviates(quote.sell, doviz.sell) : null,
-      marketClosed: available && observedTwice && doviz?.providerTimestampMs != null
+      deviating: available ? comparison?.deviating ?? null : null,
+      marketClosed: available && unchanged && doviz?.providerTimestampMs != null
         && quote.fetchedAtMs > doviz.providerTimestampMs
-        && (changedAtMs === null || changedAtMs <= doviz.providerTimestampMs),
+        && (movementAfterMs === null || movementAfterMs <= doviz.providerTimestampMs + CLOSE_ALLOWANCE_MS),
     };
   }
 

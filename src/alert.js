@@ -13,7 +13,7 @@ export function validateRepo(repo) {
   return repo;
 }
 
-function describeProblem(health, reasons) {
+function describeProblem(health, reasons, deviationEvidence) {
   const parts = [];
   if (reasons.has('fallback')) {
     parts.push(`Serving Quotes from Fallback Source \`${health.source}\`; primary Source problem: ${health.primaryError ?? 'unknown'}.`);
@@ -22,7 +22,7 @@ function describeProblem(health, reasons) {
     parts.push(`Quotes are Stale (last fetch ${health.fetchedAt ?? 'never'}, last error: ${health.lastError ?? 'none'}).`);
   }
   if (reasons.has('deviation')) {
-    const { quote, doviz } = health.secondOpinion;
+    const { quote, doviz } = deviationEvidence;
     parts.push(`GRAM differs by more than 0.5% of Doviz (buy compared with buy, sell with sell, before multipliers).\n`
       + `doviz.com: buy ${doviz.buy}, sell ${doviz.sell}; Quote time ${doviz.providerTimestamp ?? 'unknown'}, read ${doviz.fetchedAt}.\n`
       + `canlialtinfiyatlari.com: buy ${quote.buy}, sell ${quote.sell}; page clock ${quote.providerTimestampRaw} (date not published), read ${quote.fetchedAt}.`);
@@ -54,6 +54,8 @@ export function createAlert({
   const reasons = new Map();
   let reportedReasons = '';
   let openIssue = null;
+  let staleIssue = false;
+  let deviationEvidence = null;
   let adopted = false;
   let timer = null;
   let running = false;
@@ -83,18 +85,23 @@ export function createAlert({
   async function adoptExistingIssue() {
     if (adopted) return;
     const issues = await github('GET', '/issues?state=open&per_page=100');
-    openIssue = issues.find(issue => !issue.pull_request
-      && [ALERT_TITLE, LEGACY_TITLE].includes(issue.title))?.number ?? null;
+    const issue = issues.find(issue => !issue.pull_request
+      && [ALERT_TITLE, LEGACY_TITLE].includes(issue.title));
+    openIssue = issue?.number ?? null;
+    staleIssue = Boolean(issue && (/^stale: since /m.test(issue.body ?? '')
+      || (issue.title === LEGACY_TITLE && /Quotes are Stale/.test(issue.body ?? ''))));
     adopted = true;
   }
 
   async function evaluate() {
     const health = collector.getHealth();
     const nowMs = now();
+    await adoptExistingIssue();
     const opinion = health.secondOpinion;
+    if (opinion?.deviating === true) deviationEvidence = opinion;
     const active = {
       fallback: health.fallback,
-      stale: health.stale && !opinion?.marketClosed,
+      stale: health.stale && (!opinion?.marketClosed || staleIssue),
       // Losing the comparison cannot open an issue, but an existing deviation
       // issue waits for agreement rather than treating an unreadable page as recovery.
       deviation: opinion?.deviating === true || (opinion?.deviating === null
@@ -107,13 +114,13 @@ export function createAlert({
 
     if (reasons.size > 0) {
       if (![...reasons.values()].some(since => nowMs - since > alertAfterMs)) return;
-      await adoptExistingIssue();
       const signature = [...reasons.keys()].join(',');
-      const body = `Quote alert reasons:\n\n${[...reasons].map(([reason, since]) => `${reason}: since ${new Date(since).toISOString()}`).join('\n')}\n\n${describeProblem(health, reasons)}\n\nThis issue closes automatically when no alert reason remains.`;
+      const body = `Quote alert reasons:\n\n${[...reasons].map(([reason, since]) => `${reason}: since ${new Date(since).toISOString()}`).join('\n')}\n\n${describeProblem(health, reasons, deviationEvidence)}\n\nThis issue closes automatically when no alert reason remains.`;
       if (openIssue !== null) {
         if (reportedReasons !== signature) {
           await github('PATCH', `/issues/${openIssue}`, { title: ALERT_TITLE, body });
           reportedReasons = signature;
+          staleIssue = reasons.has('stale');
         }
         return;
       }
@@ -123,15 +130,16 @@ export function createAlert({
       });
       openIssue = issue.number;
       reportedReasons = signature;
+      staleIssue = reasons.has('stale');
       log(`[alert] Opened issue #${openIssue}`);
       return;
     }
 
-    await adoptExistingIssue();
     if (openIssue === null) return;
     const number = openIssue;
     await github('PATCH', `/issues/${number}`, { state: 'closed', state_reason: 'completed' });
     openIssue = null;
+    staleIssue = false;
     reportedReasons = '';
     log(`[alert] Closed issue #${number}`);
   }

@@ -220,3 +220,28 @@ test('without a token or repo the alert is disabled with a log line and never ca
 test('a malformed repo is rejected', () => {
   assert.throws(() => createAlert({ collector: {}, token: 'x', repo: 'not-a-repo' }), /owner\/name/);
 });
+
+test('stillness cannot close an issue already opened for Stale quotes', async () => {
+  const { clock, state, github, alert } = setup({ health: { stale: true } });
+  await alert.tick();
+  clock.nowMs += 11 * MIN;
+  await alert.tick();
+  state.health.secondOpinion = { marketClosed: true, deviating: false };
+  await alert.tick();
+  assert.equal(writes(github.calls).length, 1, 'stillness keeps the existing stale issue open');
+  state.health.stale = false;
+  await alert.tick();
+  assert.equal(github.calls.at(-1).body.state, 'closed', 'fresh quotes clear the stale reason');
+});
+
+test('stillness cannot close an adopted stale issue after restart', async () => {
+  const { state, github, alert } = setup({
+    existing: [{ number: 15, title: ALERT_TITLE, body: 'stale: since 2026-12-17T10:00:00Z' }],
+    health: { stale: true, secondOpinion: { marketClosed: true, deviating: false } },
+  });
+  await alert.tick();
+  assert.deepEqual(writes(github.calls), []);
+  state.health.stale = false;
+  await alert.tick();
+  assert.equal(github.calls.at(-1).body.state, 'closed');
+});

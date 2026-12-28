@@ -151,7 +151,13 @@ test('only Doviz readings within five minutes of the second page are compared', 
   // The quote must actually have come from Doviz, never Anlik.
   const secondOpinion = createSecondOpinion({ reader: { read: async () => parseCanliPage(canliPage, START) }, getDovizQuote: () => collector.getDovizGram(), now: () => START });
   const collector = createCollector({
-    sources: [{ name: 'anlik', fetchSnapshot: async () => ({ ...parseDovizPages({ gold: dovizPage }, START), source: 'anlik' }) }],
+    sources: [
+      { name: 'doviz', fetchSnapshot: async () => {
+        const snapshot = parseDovizPages({ gold: dovizPage }, START);
+        return { ...snapshot, items: snapshot.items.map(item => ({ ...item, symbol: 'CEYREK' })) };
+      } },
+      { name: 'anlik', fetchSnapshot: async () => ({ ...parseDovizPages({ gold: dovizPage }, START), source: 'anlik' }) },
+    ],
     secondOpinion, now: () => START,
   });
   await collector.pollOnce();
@@ -291,4 +297,112 @@ test('reader limits the request and rejects HTTP errors without following redire
   const before = Date.now();
   const quote = await normalReader.read();
   assert.ok(quote.fetchedAtMs >= before && quote.fetchedAtMs <= Date.now());
+});
+
+test('offset readings and a twenty-minute later close stay silent through the weekend, but Monday movement alarms', async () => {
+  const s = setup({ at: Date.parse('2026-12-25T14:22:00Z'), staleAfterMs: 5 * MIN });
+  const observations = [
+    ['2026-12-25T14:22:00Z', '99.8'],
+    ['2026-12-25T14:27:00Z', '99.9'],
+    ['2026-12-25T14:32:00Z', '100'],
+    ['2026-12-25T14:37:00Z', '100.1'],
+    ['2026-12-25T14:42:00Z', '100.2'],
+    ['2026-12-25T14:47:00Z', '100.3'],
+    ['2026-12-25T14:52:00Z', '100.3'],
+  ];
+  // The Doviz quote closes at 14:27; its saved source date is Friday.
+  const fridaySource = createDovizSource({
+    now: () => s.state.at,
+    fetchImpl: async url => ({ ok: true, text: async () => url.includes('altin.doviz.com')
+      ? primaryPage('100,00', '200,00').replace('28 Aralık', '25 Aralık') : '' }),
+  });
+  const referenceCollector = createCollector({ sources: [fridaySource], now: () => s.state.at });
+  const secondOpinion = createSecondOpinion({
+    reader: { read: async () => parseCanliPage(secondPage(s.state.buy, '200'), s.state.at) },
+    getDovizQuote: () => referenceCollector.getDovizGram(), now: () => s.state.at,
+  });
+  const writes = [];
+  const alert = createAlert({
+    collector: { getHealth: () => ({ ...referenceCollector.getHealth(), secondOpinion: secondOpinion.getStatus() }) },
+    token: 'test', repo: 'example/repo', now: () => s.state.at,
+    fetchImpl: async (_url, init) => {
+      if (init.method !== 'GET') writes.push(JSON.parse(init.body));
+      return { ok: true, json: async () => init.method === 'GET' ? [] : { number: 1 } };
+    },
+  });
+  async function observe(at, buy) {
+    s.state.at = Date.parse(at);
+    s.state.buy = buy;
+    await referenceCollector.pollOnce();
+    await secondOpinion.pollOnce();
+    await alert.tick();
+  }
+  // First exercise close-offset movement without an accumulated stale delay.
+  for (const [at, buy] of observations) {
+    await observe(at, buy);
+    if (at === '2026-12-25T14:32:00Z') assert.equal(secondOpinion.getStatus().marketClosed, false, 'different consecutive readings are not stillness');
+  }
+  assert.equal(secondOpinion.getStatus().marketClosed, true, 'late close within an hour is allowed once readings agree');
+  // Check every five minutes across the weekend rather than jumping over expired evidence.
+  assert.deepEqual(writes, []);
+  for (let at = s.state.at + 5 * MIN; at <= Date.parse('2026-12-28T08:02:00Z'); at += 5 * MIN) {
+    await observe(new Date(at).toISOString(), '100.3');
+    assert.equal(secondOpinion.getStatus().marketClosed, true);
+  }
+  assert.deepEqual(writes, []);
+  await observe('2026-12-28T08:07:00Z', '100.4');
+  assert.equal(secondOpinion.getStatus().marketClosed, false);
+  await observe('2026-12-28T08:12:00Z', '100.4');
+  assert.equal(secondOpinion.getStatus().marketClosed, false, 'proven Monday movement survives later stillness');
+  await observe('2026-12-28T08:17:00Z', '100.4');
+  assert.deepEqual(writes, []);
+  s.state.at++;
+  await alert.tick();
+  assert.equal(writes.length, 1);
+});
+
+test('comparison is captured with the reference at reading time and survives primary movement until the next reading', async () => {
+  const s = setup();
+  s.state.buy = '102';
+  await s.sample();
+  const compared = s.secondOpinion.getStatus().doviz;
+  s.state.at += 5 * MIN;
+  s.state.primaryBuy = '102,00';
+  await s.collector.pollOnce();
+  s.state.at += 1000;
+  assert.equal(s.secondOpinion.getStatus().deviating, true, 'the new Doviz fetch cannot erase the previous verdict');
+  assert.deepEqual(s.secondOpinion.getStatus().doviz, compared, 'issue evidence names the paired reference');
+  await s.secondOpinion.pollOnce();
+  assert.equal(s.secondOpinion.getStatus().deviating, false, 'only a new second-page reading changes the verdict');
+});
+
+test('deviation timer survives an alert check just before each delayed second-page read', async () => {
+  const s = setup();
+  s.state.buy = '102';
+  await s.sample();
+  for (let i = 0; i < 2; i++) {
+    s.state.at += 5 * MIN + 1000;
+    await s.collector.pollOnce();
+    await s.alert.tick();
+    await s.secondOpinion.pollOnce();
+  }
+  await s.alert.tick();
+  assert.equal(s.writes.filter(write => write.method === 'POST').length, 1);
+});
+
+test('a weekday Doviz freeze alarms after ten minutes while the second page keeps moving', async () => {
+  const s = setup({ staleAfterMs: 5 * MIN });
+  await s.sample();
+  s.state.buy = '100.1';
+  await s.sample(5); // Doviz's quote is now just over five minutes old.
+  s.state.buy = '100.2';
+  await s.sample(5);
+  s.state.buy = '100.3';
+  await s.sample(5);
+  assert.deepEqual(s.writes, []);
+  s.state.at++;
+  await s.alert.tick();
+  assert.equal(s.writes.length, 1);
+  assert.match(s.writes[0].body.body, /stale: since/);
+  assert.doesNotMatch(s.writes[0].body.body, /deviation: since/);
 });
