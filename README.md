@@ -6,7 +6,7 @@
 
 **Your own live Kapalıçarşı gold and currency API. Self-host anywhere, free.**
 
-Run on a VPS, home server or laptop with Docker or Node.js 22+. Prices come from the public [anlikaltinfiyatlari.com](https://anlikaltinfiyatlari.com) feed of Harem Altın prices, with an automatic fallback to the Harem prices republished by [doviz.com](https://altin.doviz.com/harem).
+Run on a VPS, home server or laptop with Docker or Node.js 22+. Prices come from Harem Altın's public pages on [doviz.com](https://altin.doviz.com/harem), with a verified fallback to [anlikaltinfiyatlari.com](https://anlikaltinfiyatlari.com).
 
 - Gold, silver and major currencies, served as clean JSON.
 - REST queries and full-snapshot WebSocket updates.
@@ -79,12 +79,15 @@ Keep access on a private network such as Tailscale, or use an HTTPS reverse prox
 
 ### Sources and fallback
 
-Prices come from the Anlık relay. When it fails, or answers with only Stale quotes, the service falls back to the Harem prices republished on doviz.com and returns to Anlık as soon as it recovers. Prices jump as published when the source switches; nothing is smoothed.
+Doviz is the primary source. Its gold and currency pages are read by ordinary HTTP requests, without a login or token. Anlık is sampled independently even while Doviz is healthy, so a slow or failing Anlık request cannot delay Doviz. Prices switch as published; nothing is smoothed.
 
-- Every quote carries `source` (`anlik` or `doviz`); the snapshot has `source` for the source now serving, `fallback` (`true` on the backup) and `primaryError`. Existing fields and symbols keep their names.
-- doviz.com covers most instruments, not `HAS`, `XAUXAG`, `ATA5`, `ATA5_ESKI`, `XAGUSD`, `GUMUSUSD`, `JODTRY` and `KWDTRY`. Those keep their last Anlık price and turn `stale` after the freshness limit.
-- A quote that stops changing keeps its real age, even when the source sends only a time of day. After a restart there is no earlier quote to compare with, so such a quote is dated to the latest day its time allows: one that stopped on an earlier day can read as fresh once, for a few minutes around that time, and then only ages.
-- doviz.com is polled at most every 15 seconds, and only while the primary is unhealthy.
+- Every quote carries `source` (`doviz` or `anlik`). The snapshot's `fallback` is true only while at least one Anlık quote is served; `primaryError` describes a Doviz failure or quiet page. Existing fields and symbols keep their names.
+- Quotes become `stale` after 5 minutes, or immediately if their provider time is unknown. Read `providerTimestamp` and each quote's `stale`, not `fetchedAt`, to judge its age. The date comes from each page's own Harem source line. A row clock later than that line belongs to the previous day; a missing date stays unknown. The currency page cannot borrow the gold page's date.
+- Newer quotes are retained per symbol, including through outages, quiet periods and older source responses. A recovering Doviz quote replaces a verified Anlık quote when its provider time catches up.
+- Anlık can stand in for a missing, quiet or failing Doviz quote only after both its buy and sell prices have agreed with Doviz within 0.5%. Comparisons require fresh, dated quotes. There is no proof at startup. Proof expires after 30 minutes without a new comparison, and a price that diverges loses its proof. The service then retains the last Doviz quote with its actual time, marked `stale` when appropriate. Cached page fetches do not extend proof.
+- `HAS` is calculated from the GRAM quote being served: buy = GRAM buy / 0.995 and sell = GRAM sell / 1.004. Exact decimal division is rounded half up to the kuruş before the service's multipliers. HAS then gets its own symbol multiplier (or the global multiplier), independently of GRAM's multiplier. It carries `calculated: true` and GRAM's source and provider time. Upstream HAS is never served.
+- `ATA5` and `ATA5_ESKI` are not served. Other instruments without a Doviz counterpart cannot establish Anlık proof and are not served either.
+- Doviz is requested at most every 15 seconds. Anlık is sampled at the collector's poll interval, with one request in flight at a time. An unchanged Anlık time-only quote keeps the day it was first resolved to; after a restart it still needs a new Doviz comparison to be served.
 
 ### Alert
 
@@ -103,7 +106,7 @@ Quotes keep `rawBuy`, `rawSell`, `raw` and the applied `multiplier`. Restart aft
 
 **Kendi canlı Kapalıçarşı altın ve döviz API'niz. Her yerde barındırın, ücretsiz.**
 
-Docker veya Node.js 22+ ile VPS, ev sunucusu ya da dizüstünde çalışır. Harem Altın fiyatlarını yayımlayan [anlikaltinfiyatlari.com](https://anlikaltinfiyatlari.com) akışını kullanır.
+Docker veya Node.js 22+ ile VPS, ev sunucusu ya da dizüstünde çalışır. Harem Altın fiyatlarını [doviz.com](https://altin.doviz.com/harem) sayfalarından alır; doğrulanmış [anlikaltinfiyatlari.com](https://anlikaltinfiyatlari.com) fiyatları yedek olabilir.
 
 - Altın, gümüş ve başlıca dövizler, temiz JSON olarak.
 - REST sorguları ve tam liste gönderen WebSocket güncellemeleri.
@@ -153,8 +156,16 @@ Tailscale gibi özel bir ağ kullanın veya `API_KEY` ayarlayıp HTTPS ters veki
 
 ### Kaynak yedeği ve uyarı
 
-Anlık kaynağı hata verirse ya da yalnızca eski (`stale`) fiyat dönerse servis, doviz.com'da yayımlanan Harem fiyatlarına geçer; Anlık düzelince geri döner. Her fiyatta `source` alanı (`anlik` veya `doviz`) vardır; liste düzeyinde `fallback` yedeğe geçildiğini gösterir. doviz.com'da olmayan semboller (`HAS` gibi) son Anlık fiyatını korur ve süre dolunca `stale` olur.
-Değişmeyen fiyat, kaynak yalnızca saat gönderse bile gerçek yaşını korur. Yeniden başlatmadan sonra karşılaştıracak önceki fiyat olmadığından böyle bir fiyat, saatinin izin verdiği en son güne yazılır: önceki bir günde durmuş fiyat o saat civarında bir kez, birkaç dakika güncel görünebilir, sonra yalnızca yaşlanır.
+Ana kaynak Doviz'dir. Altın ve döviz sayfaları giriş veya token olmadan normal HTTP istekleriyle okunur. Anlık, Doviz sağlıklıyken de bağımsız olarak okunur; yavaş veya hatalı Anlık isteği Doviz'i bekletmez. Fiyatlar kaynakta yayımlandığı gibi geçer, yumuşatılmaz.
+
+- Her fiyatın `source` alanı (`doviz` veya `anlik`) vardır. Liste düzeyinde `fallback`, yalnızca en az bir Anlık fiyatı sunulurken `true` olur. `primaryError`, Doviz hatasını veya güncel fiyat bulunmadığını belirtir. Mevcut alan ve sembol adları korunur.
+- Fiyatlar 5 dakika sonra, kaynak zamanı bilinmiyorsa hemen `stale` olur. Yaş için `fetchedAt` yerine `providerTimestamp` ve her fiyatın `stale` alanına bakın. Tarih her sayfanın kendi Harem kaynak satırından okunur; satırdaki saat sayfanın saatinden ileriyse önceki güne aittir. Tarih yoksa tahmin edilmez. Döviz sayfası altın sayfasının tarihini kullanmaz.
+- Her sembolde daha yeni fiyat korunur; kesinti, sessiz dönem veya eski kaynak yanıtı bunu geriye götürmez. Doviz geri geldiğinde, doğrulanmış Anlık fiyatının zamanına yetişince onun yerini alır.
+- Anlık, eksik, eski veya hata veren Doviz fiyatının yerine ancak hem alış hem satış fiyatı Doviz ile %0,5 içinde uyuştuysa geçebilir. Karşılaştırma güncel ve tarihli fiyatlar gerektirir. Başlangıçta doğrulama yoktur. Yeni karşılaştırma olmadan doğrulama 30 dakikada biter; fiyat ayrışırsa doğrulaması kaldırılır. Son Doviz fiyatı gerçek zamanı ve gerektiğinde `stale` işaretiyle korunur. Önbellekteki sayfa doğrulamayı uzatmaz.
+- `HAS`, sunulan GRAM fiyatından hesaplanır: alış = GRAM alış / 0,995, satış = GRAM satış / 1,004. Kesin ondalık bölme sonucu yarım kuruş yukarı yuvarlanır; ardından HAS'ın sembol çarpanı veya genel çarpan uygulanır. GRAM'ın çarpanı bu hesabı etkilemez. HAS `calculated: true` işaretiyle, GRAM'ın kaynak ve zamanını taşır. Kaynaktan gelen HAS kullanılmaz.
+- `ATA5` ve `ATA5_ESKI` sunulmaz. Doviz karşılığı olmayan diğer semboller de Anlık doğrulaması alamaz ve sunulmaz.
+- Doviz en sık 15 saniyede bir okunur. Anlık, toplayıcının sorgu aralığında ve aynı anda tek istekle okunur. Değişmeyen, yalnızca saat içeren Anlık fiyatı ilk belirlenen gününü korur; yeniden başlatmadan sonra sunulması için yeni Doviz karşılaştırması gerekir.
+
 `GITHUB_TOKEN` ve `GITHUB_REPO` (`sahip/depo`) ayarlıysa servis yedekte ya da `stale` durumda 10 dakikadan uzun kalırsa o depoda bir issue açar, fiyatlar düzelince kapatır. Token yoksa uyarı kapalıdır.
 
 ### Çarpan ve lisans

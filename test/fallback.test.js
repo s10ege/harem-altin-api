@@ -2,181 +2,220 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCollector } from '../src/collector.js';
 
-const START = Date.parse('2026-12-17T12:00:00.000Z');
+const START = Date.parse('2026-12-28T12:00:00Z');
+const MINUTE = 60_000;
+const settle = () => new Promise(resolve => setImmediate(resolve));
 
-function snapshot(source, nowMs, quotes, { ageMs = 1000 } = {}) {
-  const tsMs = nowMs - ageMs;
-  return {
-    source,
-    upstreamSource: source === 'anlik' ? 'HA' : 'Harem',
-    fetchedAt: new Date(nowMs).toISOString(),
-    fetchedAtMs: nowMs,
-    items: Object.entries(quotes).map(([symbol, [buy, sell]]) => ({
-      symbol,
-      buy,
-      sell,
-      percent: null,
-      raw: { alis: String(buy), satis: String(sell) },
-      providerTimestamp: new Date(tsMs).toISOString(),
-      providerTimestampMs: tsMs,
-      providerTimestampRaw: null,
-    })),
-  };
-}
-
-function setup() {
+function setup(options = {}) {
   const clock = { nowMs: START };
-  const primary = {
-    name: 'anlik',
-    mode: 'ok',
-    calls: 0,
-    async fetchSnapshot() {
-      this.calls++;
-      if (this.mode === 'fail') throw new Error('Anlik upstream request failed (HTTP 503)');
-      return snapshot('anlik', clock.nowMs, { HAS: [6000, 6050], GRAM: [6100, 6190] }, { ageMs: this.mode === 'quiet' ? 600_000 : 1000 });
-    },
-  };
-  const backup = {
-    name: 'doviz',
-    mode: 'ok',
-    calls: 0,
-    async fetchSnapshot() {
-      this.calls++;
-      if (this.mode === 'fail') throw new Error('Doviz upstream request failed (HTTP 500)');
-      return snapshot('doviz', clock.nowMs, { GRAM: [6107, 6195] });
-    },
-  };
-  const logs = [];
+  function source(name) {
+    return {
+      name, calls: 0, fail: false, ageMs: 1000,
+      prices: { GRAM: [5990.30, 6069.26], CEYREK: [9800, 9900] },
+      async fetchSnapshot() {
+        this.calls++;
+        if (this.fail) throw new Error(`${name} down`);
+        const ts = clock.nowMs - this.ageMs;
+        return {
+          source: name, upstreamSource: 'Harem', fetchedAtMs: clock.nowMs,
+          fetchedAt: new Date(clock.nowMs).toISOString(),
+          items: Object.entries(this.prices).map(([symbol, [buy, sell]]) => ({
+            symbol, buy, sell, percent: null, raw: { alis: String(buy), satis: String(sell) },
+            providerTimestampMs: ts, providerTimestamp: new Date(ts).toISOString(), providerTimestampRaw: null,
+          })),
+        };
+      },
+    };
+  }
+  const primary = source('doviz');
+  const backup = source('anlik');
   const errors = [];
-  const collector = createCollector({
-    sources: [primary, backup],
-    staleAfterMs: 60_000,
-    now: () => clock.nowMs,
-    onError: error => errors.push(error.message),
-    log: message => logs.push(message),
-  });
-  return { clock, primary, backup, collector, logs, errors };
+  const collector = createCollector({ sources: [primary, backup], now: () => clock.nowMs,
+    onError: error => errors.push(error.message), ...options });
+  async function poll() {
+    const result = await collector.pollOnce();
+    await settle();
+    return result;
+  }
+  return { clock, primary, backup, errors, collector, poll };
 }
 
-test('healthy primary is the only Source polled and tags every Quote with it', async () => {
-  const { primary, backup, collector } = setup();
-  await collector.pollOnce();
-
+test('Doviz stays primary while Anlik is sampled regularly for comparison', async () => {
+  const { primary, backup, collector, poll } = setup();
+  await poll();
+  await poll();
   const view = collector.getSnapshot();
-  assert.equal(primary.calls, 1);
-  assert.equal(backup.calls, 0);
-  assert.equal(view.source, 'anlik');
-  assert.equal(view.fallback, false);
-  assert.equal(view.primaryError, null);
-  assert.equal(view.prices.HAS.source, 'anlik');
-  assert.equal(view.prices.GRAM.source, 'anlik');
-});
-
-test('Fallback serves backup Quotes while the primary fails, then returns to the primary', async () => {
-  const { clock, primary, backup, collector, logs, errors } = setup();
-  await collector.pollOnce();
-
-  primary.mode = 'fail';
-  clock.nowMs += 3000;
-  await collector.pollOnce();
-
-  let view = collector.getSnapshot();
-  assert.equal(view.source, 'doviz');
-  assert.equal(view.fallback, true);
-  assert.equal(view.primaryError, 'Anlik upstream request failed (HTTP 503)');
-  assert.equal(view.upstreamOk, true);
-  assert.equal(view.stale, false);
-  // Quote switches Source with its price jumping as published: no smoothing
-  assert.equal(view.prices.GRAM.source, 'doviz');
-  assert.equal(view.prices.GRAM.buy, 6107);
-  // A Quote the backup does not cover keeps its last primary value and ages to Stale
-  assert.equal(view.prices.HAS.source, 'anlik');
-  assert.equal(view.prices.HAS.buy, 6000);
-  assert.equal(view.prices.HAS.stale, false);
-  clock.nowMs += 120_000;
-  assert.equal(collector.getSnapshot().prices.HAS.stale, true);
-  assert.deepEqual(errors, ['Anlik upstream request failed (HTTP 503)']);
-  assert.match(logs.at(-1), /Fallback: serving Quotes from doviz/);
-  assert.equal(collector.getHealth().fallback, true);
-
-  // Same failure on later ticks is not reported again
-  await collector.pollOnce();
-  assert.equal(errors.length, 1);
-
-  primary.mode = 'ok';
-  await collector.pollOnce();
-  view = collector.getSnapshot();
-  assert.equal(view.source, 'anlik');
-  assert.equal(view.fallback, false);
-  assert.equal(view.primaryError, null);
-  assert.equal(view.prices.GRAM.source, 'anlik');
-  assert.equal(view.prices.GRAM.buy, 6100);
-  assert.match(logs.at(-1), /Recovered: serving Quotes from anlik/);
-  assert.equal(backup.calls >= 1, true);
-});
-
-test('Fallback also starts when the primary answers but is quiet', async () => {
-  const { primary, collector } = setup();
-  primary.mode = 'quiet';
-  await collector.pollOnce();
-
-  const view = collector.getSnapshot();
-  assert.equal(view.source, 'doviz');
-  assert.equal(view.fallback, true);
-  assert.equal(view.primaryError, 'Quotes are Stale');
-  assert.equal(view.prices.GRAM.source, 'doviz');
-  assert.equal(view.prices.HAS.source, 'anlik');
-  assert.equal(view.prices.HAS.buy, 6000);
-  assert.equal(view.prices.HAS.stale, true);
-});
-
-test('a backup Quote never replaces a fresher Quote', async () => {
-  const { clock, primary, backup, collector } = setup();
-  await collector.pollOnce();
-
-  primary.mode = 'fail';
-  clock.nowMs += 3000;
-  backup.fetchSnapshot = async () => {
-    const fresh = snapshot('doviz', clock.nowMs, { CEYREK: [10000, 10200] });
-    const old = snapshot('doviz', clock.nowMs, { GRAM: [6000, 6090] }, { ageMs: 20 * 60_000 });
-    return { ...fresh, items: [...fresh.items, ...old.items] };
-  };
-  await collector.pollOnce();
-
-  const view = collector.getSnapshot();
-  assert.equal(view.fallback, true);
-  assert.equal(view.prices.CEYREK.source, 'doviz');
-  assert.equal(view.prices.GRAM.source, 'anlik');
-  assert.equal(view.prices.GRAM.buy, 6100);
-  assert.equal(view.prices.GRAM.stale, false);
-});
-
-test('with every Source down the last Quotes are kept and flagged Stale', async () => {
-  const { clock, primary, backup, collector } = setup();
-  await collector.pollOnce();
-
-  primary.mode = 'fail';
-  backup.mode = 'fail';
-  clock.nowMs += 5000;
-  assert.equal(await collector.pollOnce(), null);
-
-  const view = collector.getSnapshot();
-  assert.equal(view.upstreamOk, false);
-  assert.equal(view.stale, true);
-  assert.equal(view.lastError, 'Anlik upstream request failed (HTTP 503)');
-  assert.equal(view.prices.HAS.buy, 6000);
-});
-
-test('a Source with minIntervalMs is polled no more often than that', async () => {
-  const { clock, primary, backup, collector } = setup();
-  backup.minIntervalMs = 15_000;
-  primary.mode = 'fail';
-
-  for (let i = 0; i < 6; i++) {
-    await collector.pollOnce();
-    clock.nowMs += 3000;
-  }
-  assert.equal(primary.calls, 6);
+  assert.equal(primary.calls, 2);
   assert.equal(backup.calls, 2);
+  assert.equal(view.source, 'doviz');
+  assert.equal(view.fallback, false);
+  assert.equal(view.prices.GRAM.source, 'doviz');
+  assert.equal(view.prices.HAS.calculated, true);
+  assert.equal(view.staleAfterMs, 300_000);
+});
+
+test('a cold start with Doviz down serves nothing from Anlik', async () => {
+  const { primary, collector, poll } = setup();
+  primary.fail = true;
+  await poll();
+  assert.equal(collector.getSnapshot(), null);
+  assert.equal(collector.getHealth().fallback, false);
+});
+
+test('per-symbol proof checks both prices and excludes unsupported Instruments and upstream HAS', async () => {
+  const { clock, primary, backup, collector, poll } = setup();
+  backup.prices = { GRAM: [6100, 6190], CEYREK: [9800, 9900],
+    HAS: [1, 2], ATA5: [1, 2], ATA5_ESKI: [1, 2], UNKNOWN: [1, 2] };
+  await poll();
+  primary.fail = true;
+  clock.nowMs += MINUTE;
+  await poll();
+  const view = collector.getSnapshot();
+  assert.equal(view.fallback, true);
+  assert.equal(view.source, 'anlik');
+  assert.equal(view.prices.GRAM.source, 'doviz');
+  assert.equal(view.prices.HAS.source, 'doviz');
+  assert.equal(view.prices.CEYREK.source, 'anlik');
+  for (const symbol of ['ATA5', 'ATA5_ESKI', 'UNKNOWN']) assert.equal(view.prices[symbol], undefined);
+});
+
+for (const side of [0, 1]) {
+  test(`Anlik must agree on ${side === 0 ? 'buy' : 'sell'}, including after proof was established`, async () => {
+    const { clock, primary, backup, collector, poll } = setup();
+    await poll();
+    primary.fail = true;
+    clock.nowMs += MINUTE;
+    backup.prices.GRAM[side] *= 1.006;
+    await poll();
+    assert.equal(collector.getSnapshot().prices.GRAM.source, 'doviz');
+  });
+}
+
+test('the 0.5 percent bound includes equality and rejects a larger difference', async () => {
+  const { clock, primary, backup, collector, poll } = setup();
+  primary.prices.GRAM = [6000, 6100];
+  backup.prices.GRAM = [6030, 6069.5];
+  await poll();
+  primary.fail = true;
+  clock.nowMs += MINUTE;
+  await poll();
+  assert.equal(collector.getSnapshot().prices.GRAM.source, 'anlik');
+  backup.prices.GRAM[0] = 6030.01;
+  clock.nowMs += MINUTE;
+  await poll();
+  assert.equal(collector.getSnapshot().prices.GRAM.source, 'doviz');
+});
+
+test('proof expires without Doviz after 30 minutes, including between polls', async () => {
+  const { clock, primary, collector, poll } = setup();
+  await poll();
+  const original = collector.getSnapshot().prices.GRAM;
+  primary.fail = true;
+  clock.nowMs += MINUTE;
+  await poll();
+  assert.equal(collector.getSnapshot().prices.GRAM.source, 'anlik');
+  clock.nowMs = START + 30 * MINUTE;
+  assert.equal(collector.getSnapshot().fallback, true);
+  clock.nowMs++;
+  const expired = collector.getSnapshot();
+  assert.equal(expired.fallback, false);
+  assert.equal(expired.prices.GRAM.source, 'doviz');
+  assert.equal(expired.prices.GRAM.providerTimestamp, original.providerTimestamp);
+  assert.equal(expired.prices.GRAM.stale, true);
+  assert.equal(expired.prices.HAS.providerTimestamp, original.providerTimestamp);
+  await poll();
+  assert.equal(collector.getSnapshot().fallback, false);
+});
+
+test('cached Doviz responses do not renew comparison proof', async () => {
+  const { clock, primary, collector, poll } = setup();
+  primary.minIntervalMs = 60 * MINUTE;
+  await poll();
+  clock.nowMs += 6 * MINUTE;
+  await poll();
+  assert.equal(collector.getSnapshot().fallback, true);
+  clock.nowMs = START + 30 * MINUTE + 1;
+  await poll();
+  assert.equal(primary.calls, 1);
+  assert.equal(collector.getSnapshot().fallback, false);
+});
+
+test('newer Quotes survive older Doviz responses and recovery waits until Doviz catches up', async () => {
+  const { clock, primary, collector, poll } = setup();
+  await poll();
+  const initial = collector.getSnapshot().prices.GRAM.providerTimestamp;
+  clock.nowMs += MINUTE;
+  primary.ageMs = 10 * MINUTE;
+  await poll();
+  assert.equal(collector.getSnapshot().prices.GRAM.providerTimestamp, initial);
+  primary.fail = true;
+  await poll();
+  const fallbackTime = collector.getSnapshot().prices.GRAM.providerTimestamp;
+  assert.equal(collector.getSnapshot().fallback, true);
+  primary.fail = false;
+  primary.ageMs = 2 * MINUTE;
+  await poll();
+  assert.equal(collector.getSnapshot().prices.GRAM.providerTimestamp, fallbackTime);
+  assert.equal(collector.getSnapshot().fallback, true);
+  clock.nowMs += MINUTE;
+  primary.ageMs = 1000;
+  await poll();
+  assert.equal(collector.getSnapshot().fallback, false);
+});
+
+test('an omitted Instrument can use its earlier proof while another Doviz Instrument is fresh', async () => {
+  const { clock, primary, backup, collector, poll } = setup();
+  await poll();
+  delete primary.prices.CEYREK;
+  clock.nowMs += MINUTE;
+  await poll();
+  assert.equal(collector.getSnapshot().prices.GRAM.source, 'doviz');
+  // Its earlier counterpart and proof remain valid for at most 30 minutes.
+  assert.equal(collector.getSnapshot().prices.CEYREK.source, 'anlik');
+  backup.prices.CEYREK = [1, 2];
+  await poll();
+  assert.equal(collector.getSnapshot().fallback, false);
+});
+
+test('a slow or failing Anlik cannot block Doviz, overlap requests, or prevent shutdown', async () => {
+  const { clock, primary, backup, collector, poll } = setup();
+  let release;
+  backup.fetchSnapshot = () => { backup.calls++; return new Promise(resolve => { release = resolve; }); };
+  await poll();
+  clock.nowMs += MINUTE;
+  await poll();
+  assert.equal(primary.calls, 2);
+  assert.equal(backup.calls, 1);
   assert.equal(collector.getSnapshot().source, 'doviz');
+  await collector.stop();
+  release({ items: [] });
+  await settle();
+  assert.equal(collector.getSnapshot().source, 'doviz');
+});
+
+test('Anlik errors are deduplicated and source polling respects minimum intervals', async () => {
+  const { clock, primary, backup, collector, poll, errors } = setup();
+  primary.minIntervalMs = 15_000;
+  backup.fail = true;
+  for (let i = 0; i < 6; i++, clock.nowMs += 3000) await poll();
+  assert.equal(primary.calls, 2);
+  assert.equal(backup.calls, 6);
+  assert.deepEqual(errors, ['anlik down']);
+  assert.equal(collector.getSnapshot().upstreamOk, true);
+});
+
+test('fallback HAS is derived from the accepted Anlik GRAM and inherits its time', async () => {
+  const { clock, primary, backup, collector, poll } = setup();
+  await poll();
+  backup.prices.GRAM = [6000, 6070];
+  primary.fail = true;
+  clock.nowMs += MINUTE;
+  await poll();
+  const { GRAM, HAS } = collector.getSnapshot().prices;
+  assert.equal(GRAM.source, 'anlik');
+  assert.equal(HAS.source, 'anlik');
+  assert.equal(HAS.providerTimestamp, GRAM.providerTimestamp);
+  assert.equal(HAS.buy, 6030.15);
+  assert.equal(HAS.sell, 6045.82);
+  assert.equal(HAS.calculated, true);
 });

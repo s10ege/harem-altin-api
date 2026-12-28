@@ -54,17 +54,37 @@ export function parseTurkishNumber(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-// doviz.com stamps Quotes to the minute (HH:MM), so a Quote counts as published at the end of that minute.
-function minuteTimestampMs(hhmm, nowMs) {
-  const start = parseIstanbulTimestamp(`${hhmm}:00`, nowMs);
-  return start === null ? null : Math.min(start + 59_000, nowMs);
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
+  'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Only the table's Harem source line dates its rows, never the fetch clock or news dates.
+function pageTimestamp(html) {
+  const text = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/\s+/g, ' ');
+  const match = /Son güncelleme:\s*(\d{1,2}) (\S+) (\d{4}),? (\d{2}:\d{2}) · Kaynak:\s*Harem\b/.exec(text);
+  if (!match) return null;
+  const [, day, monthName, year, time] = match;
+  const month = MONTHS.indexOf(monthName) + 1;
+  if (!month) return null;
+  return parseIstanbulTimestamp(`${day.padStart(2, '0')}-${String(month).padStart(2, '0')}-${year} ${time}:00`);
 }
 
-function buildItem(symbol, bidRaw, askRaw, hhmm, nowMs) {
+// Rows later than the page's own clock belong to the preceding day.
+function minuteTimestampMs(hhmm, pageMs, nowMs) {
+  if (pageMs === null || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(hhmm)) return null;
+  const localDay = new Date(pageMs + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  let start = Date.parse(`${localDay}T${hhmm}:00+03:00`);
+  if (start > pageMs) start -= DAY_MS;
+  if (start > nowMs) return null;
+  return Math.min(start + 59_000, nowMs);
+}
+
+function buildItem(symbol, bidRaw, askRaw, hhmm, pageMs, nowMs) {
   const buy = parseTurkishNumber(bidRaw);
   const sell = parseTurkishNumber(askRaw);
   if (buy === null || sell === null || buy <= 0 || sell <= 0) return null;
-  const providerTimestampMs = minuteTimestampMs(hhmm, nowMs);
+  const providerTimestampMs = minuteTimestampMs(hhmm, pageMs, nowMs);
   return {
     symbol,
     buy,
@@ -80,6 +100,7 @@ function buildItem(symbol, bidRaw, askRaw, hhmm, nowMs) {
 
 export function parseDovizGoldPage(html, nowMs = Date.now()) {
   const items = [];
+  const pageMs = pageTimestamp(html);
   for (const [, , body] of html.matchAll(ROW_RE)) {
     const ts = TS_RE.exec(body);
     if (!ts || !Object.hasOwn(GOLD_SYMBOLS, ts[1])) continue;
@@ -88,6 +109,7 @@ export function parseDovizGoldPage(html, nowMs = Date.now()) {
       BID_RE.exec(body)?.[1],
       ASK_RE.exec(body)?.[1],
       ts[2],
+      pageMs,
       nowMs,
     );
     if (item) items.push(item);
@@ -97,13 +119,14 @@ export function parseDovizGoldPage(html, nowMs = Date.now()) {
 
 export function parseDovizCurrencyPage(html, nowMs = Date.now()) {
   const items = [];
+  const pageMs = pageTimestamp(html);
   for (const [, attrs, body] of html.matchAll(ROW_RE)) {
     const code = CURRENCY_ROW_RE.exec(attrs)?.[1];
     if (!code || !Object.hasOwn(CURRENCY_SYMBOLS, code)) continue;
     const rates = [...body.matchAll(RATE_RE)].map(m => m[1]);
     const ts = TS_RE.exec(body);
     if (rates.length < 2 || !ts) continue;
-    const item = buildItem(CURRENCY_SYMBOLS[code], rates[0], rates[1], ts[2], nowMs);
+    const item = buildItem(CURRENCY_SYMBOLS[code], rates[0], rates[1], ts[2], pageMs, nowMs);
     if (item) items.push(item);
   }
   return items;

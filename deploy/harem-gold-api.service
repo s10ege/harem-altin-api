@@ -1,5 +1,5 @@
 [Unit]
-Description=Self-hosted Harem Gold-Price API (Anlik collector)
+Description=Self-hosted Harem Gold-Price API (Doviz collector with verified Anlik fallback)
 After=network-online.target
 Wants=network-online.target
 
